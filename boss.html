@@ -110,7 +110,14 @@ dt{color:var(--sub)}dd{margin:0;text-align:right;font-weight:600}
 <script>
 /* ===================== 部署設定 ===================== */
 // 三項皆填入後即為「雲端同步＋LINE 登入」模式；FIREBASE_CONFIG 為 null 時為「本機模式」（資料僅存於此裝置）
-const FIREBASE_CONFIG = null;
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyDJSxp0sKNsfjznve6Nwg-0LviL0zUnnCI",
+  authDomain: "caixian-xiluo.firebaseapp.com",
+  projectId: "caixian-xiluo",
+  storageBucket: "caixian-xiluo.firebasestorage.app",
+  messagingSenderId: "1067482284857",
+  appId: "1:1067482284857:web:1f5497db75f41aee16dee8"
+};
 const ROLE = 'boss';   // 'boss'＝老闆端，'driver'＝司機端
 const DRV = ROLE==='driver';
 const LIFF_ID = '';         // LINE 登入頻道的 LIFF ID
@@ -226,7 +233,7 @@ function FireStore(){
     async fetchMonth(ym){const s=await col('xl_entries').where('ym','==',ym).get();const a=[];s.forEach(d=>a.push(d.data()));return a}
   };
 }
-const Store=FIREBASE_CONFIG?FireStore():LocalStore();
+const Store=(FIREBASE_CONFIG&&LIFF_ID&&AUTH_ENDPOINT)?FireStore():LocalStore();   // 三項設定齊備才啟用雲端
 
 /* ===================== 帳務計算 ===================== */
 const all=()=>[...S.entries.values()];
