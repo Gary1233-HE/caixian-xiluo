@@ -189,10 +189,15 @@ function FireStore(){
     col('xl_meta').doc('config').onSnapshot(d=>{if(d.exists)S.config=d.data();render()},err);
   }
   async function lineSignIn(){
-    const r=await fetch(AUTH_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({idToken:liff.getIDToken()})});
-    if(r.status===401){liff.logout();liff.login({redirectUri:location.href});return}
-    if(!r.ok)throw new Error('驗證服務 '+r.status);
-    await auth.signInWithCustomToken((await r.json()).token);
+    const idToken=liff.getIDToken();let dec=null;try{dec=liff.getDecodedIDToken()}catch(e){}
+    const relogin=why=>{ // 只自動重新登入一次，避免反覆跳轉
+      if(!sessionStorage.getItem('xl_relogin')&&!liff.isInClient()){sessionStorage.setItem('xl_relogin','1');liff.logout();liff.login({redirectUri:location.href.split('?')[0]});return true}
+      throw new Error(why)};
+    if(!idToken)return relogin('未取得 LINE 身分憑證（idToken 為空）');
+    if(dec&&dec.exp*1000<Date.now())return relogin('LINE 身分憑證已過期，請關閉頁面後重新開啟');
+    const r=await fetch(AUTH_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({idToken})});
+    if(!r.ok){const t=await r.text().catch(()=>'');throw new Error(`驗證服務回應 ${r.status}：${t.slice(0,160)}｜aud=${dec&&dec.aud}`)}
+    await auth.signInWithCustomToken((await r.json()).token);sessionStorage.removeItem('xl_relogin');
   }
   async function onUser(u){
     S.sub=u.uid.replace('line:','');
@@ -216,12 +221,13 @@ function FireStore(){
     async init(){
       await loadScript('https://static.line-scdn.net/liff/edge/2/sdk.js');
       await liff.init({liffId:LIFF_ID});
-      if(!liff.isLoggedIn()){liff.login({redirectUri:location.href});return}
+      if(!liff.isLoggedIn()){if(sessionStorage.getItem('xl_login_try')){sessionStorage.removeItem('xl_login_try');block('LINE 登入未完成（登入後仍未取得登入狀態）。請截圖此畫面回報。網址：'+location.href.slice(0,200));return}sessionStorage.setItem('xl_login_try','1');liff.login({redirectUri:location.href.split('?')[0]});return}
+      sessionStorage.removeItem('xl_login_try');
       await loadScript(base+'app-compat.js');
       await Promise.all([loadScript(base+'firestore-compat.js'),loadScript(base+'auth-compat.js')]);
       firebase.initializeApp(FIREBASE_CONFIG);db=firebase.firestore();auth=firebase.auth();
       try{await db.enablePersistence({synchronizeTabs:true})}catch(e){}
-      auth.onAuthStateChanged(u=>{(u?onUser(u):lineSignIn()).catch(e=>{console.error(e);block('登入失敗，請關閉後重新開啟。（'+(e.message||e)+'）')})});
+      auth.onAuthStateChanged(u=>{(u?onUser(u):lineSignIn()).catch(e=>{console.error(e);try{S.sub=S.sub||(liff.getDecodedIDToken()||{}).sub||''}catch(x){}block('登入失敗：'+(e.code?e.code+' ':'')+(e.message||e))})});
     },
     logout(){return auth.signOut().then(()=>{try{liff.logout()}catch(e){}location.reload()})},
     saveEntries(list){list.forEach(e=>e.ym=e.date.slice(0,7));for(let i=0;i<list.length;i+=400){const b=db.batch();list.slice(i,i+400).forEach(e=>b.set(col('xl_entries').doc(e.id),e));b.commit().catch(err)}},
@@ -567,7 +573,7 @@ document.addEventListener('input',e=>{const t=e.target;if(t.dataset&&t.dataset.c
 document.addEventListener('submit',e=>{e.preventDefault();const k=e.target.dataset.form;({buy:saveBuy,settle:saveSettle,float:saveFloat})[k]?.(e.target)});
 
 render();
-Store.init().catch(e=>{console.error(e);$('#main').innerHTML='<div class="card"><div class="empty">無法連線至雲端資料庫，請確認網路後重新整理。</div></div>'});
+Store.init().catch(e=>{console.error(e);$('#main').innerHTML='<div class="card"><div class="empty">啟動失敗：'+esc((e&&(e.code?e.code+' ':'')+(e.message||e))||'')+'</div></div>'});
 </script>
 </body>
 </html>
