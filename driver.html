@@ -293,11 +293,10 @@ function entryRow(e){
   return `<div class="row ${e.void?'void':''}" data-act="detail" data-id="${e.id}"><div class="l"><b>${esc(title)}</b><small>${tag}${sub.join(' · ')}</small></div><div class="r num">${fmt(e.amount)}</div></div>`;
 }
 function vHome(){
-  const L=all().filter(e=>e.date===S.date&&(!DRV||mine(e))).sort((a,b)=>b.createdAt-a.createdAt),ok=L.filter(e=>!e.void);
+  const L=all().filter(e=>e.date===(DRV?today():S.date)&&(!DRV||mine(e))).sort((a,b)=>b.createdAt-a.createdAt),ok=L.filter(e=>!e.void);
   const cash=sum(ok.filter(isCashOut),e=>e.amount),tr=sum(ok.filter(isTrOut),e=>e.amount),un=sum(ok.filter(e=>e.type==='buy'&&e.pay==='unpaid'),e=>e.amount);
-  return dateNav()+`<div class="kpis"><div class="kpi cash"><span>現金支出</span><b class="num">${fmt(cash)}</b></div><div class="kpi unpaid"><span>記帳未付</span><b class="num">${fmt(un)}</b></div>${DRV?`<div class="kpi tr"><span>其中先付未記</span><b class="num">${fmt(sum(ok.filter(e=>e.pending),e=>e.amount))}</b></div>`:`<div class="kpi tr"><span>匯款支出</span><b class="num">${fmt(tr)}</b></div>`}</div>
-  <button class="btn primary big" data-act="buy">＋ 記一筆貨款</button>${DRV?'':'<button class="btn big" data-act="daily">傳送日結到 LINE</button>'}
-  <div class="card"><h2>當日明細（${L.length} 筆）</h2>${L.length?L.map(entryRow).join(''):'<div class="empty">本日尚無記錄</div>'}</div>`;
+  return (DRV?'':dateNav()+`<div class="kpis"><div class="kpi cash"><span>現金支出</span><b class="num">${fmt(cash)}</b></div><div class="kpi unpaid"><span>記帳未付</span><b class="num">${fmt(un)}</b></div>${DRV?`<div class="kpi tr"><span>其中先付未記</span><b class="num">${fmt(sum(ok.filter(e=>e.pending),e=>e.amount))}</b></div>`:`<div class="kpi tr"><span>匯款支出</span><b class="num">${fmt(tr)}</b></div>`}</div>`)+`<button class="btn primary big" data-act="buy">＋ 記一筆貨款</button>${DRV?'':'<button class="btn big" data-act="daily">傳送日結到 LINE</button>'}
+  <div class="card"><h2>${DRV?'今日明細':'當日明細'}（${L.length} 筆）</h2>${L.length?L.map(entryRow).join(''):'<div class="empty">本日尚無記錄</div>'}</div>`;
 }
 function vPay(){
   const bills=openBills(),g={};
@@ -390,7 +389,7 @@ function openBuy(id,clear){
    <label class="f">金額（元）</label><input type="text" inputmode="numeric" pattern="[0-9]*" name="amount" class="amt num" placeholder="0" value="${e?e.amount:''}" autocomplete="off">
    <label class="f">付款方式</label><div class="seg">${payOpts.map(k=>`<label><input type="radio" name="pay" value="${k}" data-chg="paytouch" ${pay===k?'checked':''}><span>${k==='unpaid'?'記帳未付':k==='prepaid'?'先付未記':PAY[k]}</span></label>`).join('')}</div>
    ${DRV?`<input type="hidden" name="by" value="${esc(S.me)}">`:`<label class="f">經手人</label>${peopleSeg('by',e?e.by:S.me)}`}
-   <label class="f">日期</label><input type="date" name="date" value="${e?e.date:S.date}">
+   <label class="f">日期</label><input type="date" name="date" value="${e?e.date:DRV?today():S.date}">
    <div id="itemsBox" ${pay==='prepaid'||(e&&e.items)?'':'hidden'} ${e&&e.items?'data-keep="1"':''}><label class="f">品項（先付未記必填；或改以下方拍照品項）</label><textarea name="items" placeholder="例：高麗菜 5 件、青江菜 3 件">${esc(e?e.items:'')}</textarea></div>
    ${photoBox()}
    <label class="f">備註</label><input type="text" name="note" value="${esc(e?e.note:'')}" placeholder="選填">
