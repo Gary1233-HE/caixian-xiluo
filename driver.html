@@ -66,7 +66,8 @@ tfoot td{font-weight:700;border-top:2px solid var(--ink);border-bottom:0}
 #sheet h3{margin:0 0 4px;font-size:18px;display:flex;justify-content:space-between;align-items:center}
 #sheet h3 button{border:0;background:var(--bg);width:34px;height:34px;border-radius:50%;font-size:16px}
 #sheet label.f{display:block;font-size:13px;color:var(--sub);margin:14px 0 6px;font-weight:600}
-input[type=text],input[type=date],input[type=month],input[type=password],select{width:100%;border:1px solid var(--line);border-radius:10px;padding:11px 12px;font-size:16px;font-family:inherit;background:#fff;color:var(--ink);-webkit-appearance:none;appearance:none}
+textarea{resize:none;min-height:72px;line-height:1.5}
+textarea,input[type=text],input[type=date],input[type=month],input[type=password],select{width:100%;border:1px solid var(--line);border-radius:10px;padding:11px 12px;font-size:16px;font-family:inherit;background:#fff;color:var(--ink);-webkit-appearance:none;appearance:none}
 input.amt{font-size:28px;font-weight:700;text-align:right;padding:10px 14px}
 .seg{display:flex;gap:6px;flex-wrap:wrap}
 .seg label{flex:1;position:relative;min-width:72px}
@@ -287,6 +288,7 @@ function entryRow(e){
   if(e.void)tag='<span class="tag void">作廢</span>'+tag;
   if(e.by&&e.type!=='float_out'&&e.type!=='float_back')sub.push(esc(e.by));
   if(e.photo)sub.push('附單據');
+  if(e.items)sub.push(esc(e.items));
   if(e.note)sub.push(esc(e.note));
   return `<div class="row ${e.void?'void':''}" data-act="detail" data-id="${e.id}"><div class="l"><b>${esc(title)}</b><small>${tag}${sub.join(' · ')}</small></div><div class="r num">${fmt(e.amount)}</div></div>`;
 }
@@ -304,7 +306,7 @@ function vPay(){
   const vs=Object.values(g).sort((a,b)=>b.amt-a.amt);
   const sets=live().filter(e=>e.type==='settle').sort((a,b)=>b.date===a.date?b.createdAt-a.createdAt:(b.date>a.date?1:-1)).slice(0,10);
   return `<div class="card"><div class="total"><h2 style="margin:0">應付帳款總額（未結）</h2><b class="num">${fmt(sum(bills,b=>b.amount))}</b></div><div class="note">${vs.length} 家廠商・${bills.length} 張未結帳單</div></div>
-  ${pend.length?`<div class="card"><div class="total"><h2 style="margin:0">先付未記（待補單）</h2><b class="num">${fmt(sum(pend,e=>e.amount))}</b></div><div class="note">司機已付現、單據尚未補齊；點入後按「補單核銷」</div>${pend.map(e=>`<div class="row" data-act="detail" data-id="${e.id}"><div class="l"><b>${esc(e.vendor)}</b><small>${md(e.date)}（${wk(e.date)}） · ${esc(e.by||'')}</small></div><div class="r num">${fmt(e.amount)}</div></div>`).join('')}</div>`:''}
+  ${pend.length?`<div class="card"><div class="total"><h2 style="margin:0">先付未記（待補單）</h2><b class="num">${fmt(sum(pend,e=>e.amount))}</b></div><div class="note">司機已付現、單據尚未補齊；點入後按「補單核銷」</div>${pend.map(e=>`<div class="row" data-act="detail" data-id="${e.id}"><div class="l"><b>${esc(e.vendor)}</b><small>${md(e.date)}（${wk(e.date)}） · ${esc(e.by||'')}${e.items?' · '+esc(e.items):''}${e.photo?' · 附照片':''}</small></div><div class="r num">${fmt(e.amount)}</div></div>`).join('')}</div>`:''}
   <div class="card"><h2>各廠商未付餘額</h2>${vs.length?vs.map(v=>`<div class="row" data-act="settle" data-id="${v.id}"><div class="l"><b>${esc(v.name)}</b><small>${v.n} 張・最早 ${md(v.first)}</small></div><div class="r num" style="color:var(--amber)">${fmt(v.amt)}</div><span class="btn sm dark">結帳</span></div>`).join(''):'<div class="empty">目前無未付帳款</div>'}</div>
   <div class="card"><h2>近期結帳紀錄</h2>${sets.length?sets.map(e=>`<div class="row" data-act="detail" data-id="${e.id}"><div class="l"><b>${esc(e.vendor)}</b><small>${md(e.date)} · <span class="tag ${e.method}">${PAY[e.method]}</span>${esc(e.by||'')}</small></div><div class="r num">${fmt(e.amount)}</div></div>`).join(''):'<div class="empty">尚無結帳紀錄</div>'}</div>`;
 }
@@ -373,7 +375,7 @@ function closeSheet(){$('#sheet').style.display='none';$('#mask').style.display=
 let F={};
 const head=t=>`<h3>${t}<button type="button" data-act="close">✕</button></h3>`;
 const peopleSeg=(name,sel,list)=>`<div class="seg wrap">${(list||S.config.people).map(p=>`<label><input type="radio" name="${name}" value="${esc(p.name)}" ${p.name===sel?'checked':''}><span>${esc(p.name)}</span></label>`).join('')}</div>`;
-const photoBox=()=>`<label class="f">單據照片</label><div class="photo"><label class="btn">拍照<input type="file" accept="image/*" capture="environment" hidden data-chg="photo"></label><label class="btn">相簿<input type="file" accept="image/*" hidden data-chg="photo"></label><img id="thumb" hidden></div>`;
+const photoBox=()=>`<label class="f">單據／品項照片</label><div class="photo"><label class="btn">拍照<input type="file" accept="image/*" capture="environment" hidden data-chg="photo"></label><label class="btn">相簿<input type="file" accept="image/*" hidden data-chg="photo"></label><img id="thumb" hidden></div>`;
 function pickMe(){openSheet(`<h3>請選擇本機使用者</h3><p class="note">之後記帳將自動以此身分為經手人，可於「設定」變更。</p><div class="seg wrap">${meList().map(p=>`<label><input type="radio" name="me" value="${esc(p.name)}" data-chg="me" ${p.name===S.me?'checked':''}><span>${esc(p.name)}</span></label>`).join('')}</div>`,!S.me)}
 
 function openBuy(id,clear){
@@ -389,6 +391,7 @@ function openBuy(id,clear){
    <label class="f">付款方式</label><div class="seg">${payOpts.map(k=>`<label><input type="radio" name="pay" value="${k}" data-chg="paytouch" ${pay===k?'checked':''}><span>${k==='unpaid'?'記帳未付':k==='prepaid'?'先付未記':PAY[k]}</span></label>`).join('')}</div>
    ${DRV?`<input type="hidden" name="by" value="${esc(S.me)}">`:`<label class="f">經手人</label>${peopleSeg('by',e?e.by:S.me)}`}
    <label class="f">日期</label><input type="date" name="date" value="${e?e.date:S.date}">
+   <div id="itemsBox" ${pay==='prepaid'||(e&&e.items)?'':'hidden'} ${e&&e.items?'data-keep="1"':''}><label class="f">品項（先付未記必填；或改以下方拍照品項）</label><textarea name="items" placeholder="例：高麗菜 5 件、青江菜 3 件">${esc(e?e.items:'')}</textarea></div>
    ${photoBox()}
    <label class="f">備註</label><input type="text" name="note" value="${esc(e?e.note:'')}" placeholder="選填">
    <button class="btn primary big" style="margin-top:18px">儲存</button></form>`);
@@ -428,6 +431,7 @@ function openDetail(id){
   if(e.type==='buy')rows+=`<dt>付款方式</dt><dd>${PAY[e.pay]}${e.pending?'（先付未記・待補單）':e.clearedDate?'（已於 '+e.clearedDate+' 補單）':''}${e.pay==='unpaid'?(e.open?'（未結）':'（已於 '+(e.settledDate||'')+' 結清）'):''}</dd>`;
   if(e.type==='settle'){rows+=`<dt>付款方式</dt><dd>${PAY[e.method]}</dd><dt>帳單合計</dt><dd class="num">${fmt(e.billTotal)}（${(e.billIds||[]).length} 張）</dd>`;if(e.billTotal!==e.amount)rows+=`<dt>折讓／尾差</dt><dd class="num">${fmt(e.billTotal-e.amount)}</dd>`}
   if(e.by)rows+=`<dt>${e.type.startsWith('float')?'登錄人':'經手人'}</dt><dd>${esc(e.by)}</dd>`;
+  if(e.items)rows+=`<dt>品項</dt><dd style="white-space:pre-wrap">${esc(e.items)}</dd>`;
   if(e.note)rows+=`<dt>備註</dt><dd>${esc(e.note)}</dd>`;
   const canEdit=own&&e.type==='buy'&&!e.void&&!e.settleId;
   openSheet(head('記錄明細')+`<dl>${rows}</dl>${e.photo?'<img class="pic" id="pic" alt="單據載入中…">':''}
@@ -451,9 +455,10 @@ function saveBuy(form){
   if(!d.by){toast('請選擇經手人');return}
   const old=F.id?S.entries.get(F.id):null;
   const e=old?{...old}:{id:uid(),type:'buy',createdAt:Date.now(),void:false};
-  const pending=d.pay==='prepaid',pay=pending?'cash':d.pay;
+  const pending=d.pay==='prepaid',pay=pending?'cash':d.pay,items=(d.items||'').trim();
+  if(pending&&!items&&!F.photo&&!(old&&old.photo)){toast('先付未記請輸入品項或拍照品項');return}
   if(old&&old.pending&&!pending)Object.assign(e,{clearedBy:S.me,clearedDate:today()});
-  Object.assign(e,{date:d.date||today(),vendorId:vid,vendor:vname,amount,pay,pending,by:d.by,note:(d.note||'').trim(),open:pay==='unpaid',updatedAt:Date.now()});
+  Object.assign(e,{date:d.date||today(),vendorId:vid,vendor:vname,amount,pay,pending,items,by:d.by,note:(d.note||'').trim(),open:pay==='unpaid',updatedAt:Date.now()});
   if(F.photo){e.photo=true;Store.savePhoto(e.id,F.photo)}
   const F0clear=F.clear;closeSheet();Store.saveEntries([e]);toast(F0clear?`已補單核銷：${vname} ${fmt(amount)}`:`已記帳：${vname} ${fmt(amount)}（${e.pending?'先付未記':PAY[e.pay]}）`);
 }
@@ -492,7 +497,7 @@ async function exportMonth(){
   const kind=e=>({buy:'進貨',settle:'結帳付款',float_out:'備用金領用',float_back:'備用金繳回'}[e.type]);
   const src=(Store.mode==='local'||ym+'-01'>=windowStart())?all():(S.monthCache[ym]||[]);
   const rows=src.filter(e=>e.date.startsWith(ym)).sort((x,y)=>x.date===y.date?x.createdAt-y.createdAt:(x.date<y.date?-1:1));
-  const s1=[['日期','類別','廠商／對象','金額','付款方式','經手人','狀態','帳單合計','折讓尾差','單據照片','備註']].concat(rows.map(e=>[e.date,kind(e),e.vendor||e.person||'',e.amount,e.type==='buy'?PAY[e.pay]:e.type==='settle'?PAY[e.method]:'現金',e.by||'',e.void?'作廢':e.pending?'先付未記・待補單':e.type==='buy'&&e.pay==='unpaid'?(e.open?'未結':'已結 '+(e.settledDate||'')):'',e.type==='settle'?e.billTotal:'',e.type==='settle'?e.billTotal-e.amount:'',e.photo?'有':'',e.note||'']));
+  const s1=[['日期','類別','廠商／對象','金額','付款方式','經手人','狀態','帳單合計','折讓尾差','單據照片','品項','備註']].concat(rows.map(e=>[e.date,kind(e),e.vendor||e.person||'',e.amount,e.type==='buy'?PAY[e.pay]:e.type==='settle'?PAY[e.method]:'現金',e.by||'',e.void?'作廢':e.pending?'先付未記・待補單':e.type==='buy'&&e.pay==='unpaid'?(e.open?'未結':'已結 '+(e.settledDate||'')):'',e.type==='settle'?e.billTotal:'',e.type==='settle'?e.billTotal-e.amount:'',e.photo?'有':'',e.items||'',e.note||'']));
   const s2=[['廠商','進貨金額','本月付款','本月帳單未結']].concat(Object.values(a.vendors).sort((x,y)=>y.buy-x.buy).map(v=>[v.name,v.buy,v.paid,v.unpaid]),[['合計',a.buy,a.paidCash+a.paidTr,a.unpaid]]);
   const s3=[['日期','進貨金額','現金支出','匯款支出']].concat(Object.keys(a.days).sort().map(d=>[d,a.days[d].buy,a.days[d].cash,a.days[d].tr]),[['合計',a.buy,a.paidCash,a.paidTr]]);
   const s4=[['項目','金額'],['本月進貨總額',a.buy],['　現金進貨',a.buyCash],['　記帳進貨',a.buyCredit],['　匯款進貨',a.buyTr],['本月付款總額',a.paidCash+a.paidTr],['　現金支出',a.paidCash],['　匯款支出',a.paidTr],['本月帳單尚未結',a.unpaid],['先付未記尚待補單',a.pending],['結帳折讓／尾差',a.discount]];
@@ -537,7 +542,7 @@ const CHG={
   uname:t=>{Store.saveUser({uid:t.dataset.id,name:t.value})},
   vsel:t=>{$('#newv').hidden=true;setPay(t.dataset.type)},
   nvtype:t=>setPay(t.value),
-  paytouch:()=>{F.payTouched=true},
+  paytouch:t=>{F.payTouched=true;const b=$('#itemsBox');if(b)b.hidden=!(t.value==='prepaid'||b.dataset.keep)},
   amttouch:()=>{F.amtTouched=true},
   billsum:()=>{const tot=sum([...document.querySelectorAll('#fm input[name=bill]:checked')],i=>+i.dataset.amt);$('#btot').textContent=fmt(tot);if(!F.amtTouched)$('#fm [name=amount]').value=tot},
   photo:async t=>{const f=t.files[0];if(!f)return;try{F.photo=await compress(f);const i=$('#thumb');i.src=F.photo;i.hidden=false}catch(e){toast('照片讀取失敗')}},
