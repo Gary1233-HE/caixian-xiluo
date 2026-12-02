@@ -91,7 +91,8 @@ input.amt{font-size:28px;font-weight:700;text-align:right;padding:10px 14px}
 .set b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .set select{width:auto;padding:7px 10px;font-size:14px}
 .addline{display:flex;gap:8px;margin-top:10px}
-.addline input{flex:1}
+.addline input{flex:1;min-width:0}
+.addline input[type=date]{padding-left:8px;padding-right:6px;font-size:15px}
 dl{margin:8px 0 0;display:grid;grid-template-columns:auto 1fr;gap:8px 14px;font-size:15px}
 dt{color:var(--sub)}dd{margin:0;text-align:right;font-weight:600}
 .pic{width:100%;border-radius:10px;margin-top:12px;border:1px solid var(--line)}
@@ -144,7 +145,10 @@ const VTYPE={daily:'日結現金',weekly:'週帳',transfer:'匯款'};
 const UNKNOWN='_unknown',UNKNOWN_NAME='待確認廠商';
 const DEFAULT_CATS=['葉菜類','根莖類','瓜果類','菇類','辛香料','水果','其他'];
 const cats=()=>(S.config.cats&&S.config.cats.length?S.config.cats:DEFAULT_CATS);
-const fmtDates=a=>{a=[...new Set(a)].sort();return !a.length?'':a.length<=5?a.map(md).join('、'):`${md(a[0])}～${md(a[a.length-1])}（共 ${a.length} 天）`};
+const rangeDates=(f,t)=>{if(!f&&!t)return[];f=f||t;t=t||f;if(f>t)[f,t]=[t,f];const o=[];for(let d=f;d<=t&&o.length<120;d=addDays(d,1))o.push(d);return o};
+const fmtDates=a=>{a=[...new Set(a)].sort();if(!a.length)return'';if(a.length===1)return md(a[0]);
+  const cont=addDays(a[0],a.length-1)===a[a.length-1];   // 連續期間以「起～迄」表示
+  return cont?`${md(a[0])}～${md(a[a.length-1])}（${a.length} 天）`:a.length<=5?a.map(md).join('、'):`${md(a[0])}～${md(a[a.length-1])}（其中 ${a.length} 天）`};
 const goodsOf=e=>e.type==='settle'?settleDates(e):(e.type==='buy'&&e.pay!=='unpaid'?(e.goodsDates&&e.goodsDates.length?e.goodsDates:[e.date]):[]);
 const sameDay=e=>{const g=goodsOf(e);return g.length===1&&g[0]===e.date};
 const settleDates=e=>e.billDates||(e.billIds||[]).map(i=>(S.entries.get(i)||{}).date).filter(Boolean);
@@ -427,12 +431,12 @@ const photoBox=()=>`<label class="f">單據／品項照片</label><div class="ph
 function pickMe(){openSheet(`<h3>請選擇本機使用者</h3><p class="note">之後記帳將自動以此身分為經手人，可於「設定」變更。</p><div class="seg wrap">${meList().map(p=>`<label><input type="radio" name="me" value="${esc(p.name)}" data-chg="me" ${p.name===S.me?'checked':''}><span>${esc(p.name)}</span></label>`).join('')}</div>`,!S.me)}
 
 function openBuy(id,clear){
-  const e=id?S.entries.get(id):null;F={kind:'buy',id,photo:null,payTouched:!!e,clear:!!clear,split:e&&e.goodsSplit?{...e.goodsSplit}:{},splitTouched:!!(e&&e.goodsSplit)};
+  const e=id?S.entries.get(id):null;F={kind:'buy',id,photo:null,gdTouched:!!(e&&e.goodsDates&&!(e.goodsDates.length===1&&e.goodsDates[0]===e.date)),payTouched:!!e,clear:!!clear,split:e&&e.goodsSplit?{...e.goodsSplit}:{},splitTouched:!!(e&&e.goodsSplit)};
   const cnt={};live().forEach(x=>{if(x.type==='buy')cnt[x.vendorId]=(cnt[x.vendorId]||0)+1});
   const vs=[...S.vendors.values()].filter(v=>(!v.off&&(!DRV||v.type!=='transfer'))||(e&&e.vendorId===v.id)).sort((a,b)=>(cnt[b.id]||0)-(cnt[a.id]||0)||a.name.localeCompare(b.name,'zh-Hant'));
   const pay=e?(e.pending&&!clear?'prepaid':e.pay):'cash';
   const gdBase=e?e.date:(DRV?today():S.date),gdSel=(e&&e.goodsDates&&e.goodsDates.length)?e.goodsDates:[gdBase];
-  const gdOpts=[...new Set([...Array.from({length:7},(_,i)=>addDays(today(),-i)),...gdSel])].sort().reverse();
+  const gF=[...gdSel].sort()[0],gT=[...gdSel].sort().slice(-1)[0];
   const payOpts=DRV?['cash','unpaid','prepaid']:['cash','unpaid','transfer'].concat(pay==='prepaid'?['prepaid']:[]);
   openSheet(head(clear?'補單核銷':e?'修改貨款記錄':'記一筆貨款')+`<form id="fm" data-form="buy">
    <label class="f">廠商</label><div class="seg wrap">${vs.map(v=>`<label><input type="radio" name="vendor" value="${v.id}" data-type="${v.type}" data-chg="vsel" ${e&&e.vendorId===v.id?'checked':''}><span>${esc(v.name)}</span></label>`).join('')}${DRV||(e&&e.vendorId===UNKNOWN)?`<label><input type="radio" name="vendor" value="${UNKNOWN}" data-type="daily" data-chg="vsel" ${e&&e.vendorId===UNKNOWN?'checked':''}><span style="border-style:dashed">不確定廠商</span></label>`:''}${DRV?'':'<button type="button" class="add" data-act="newv">＋ 新廠商</button>'}</div>
@@ -442,8 +446,10 @@ function openBuy(id,clear){
    <label class="f">付款方式</label><div class="seg">${payOpts.map(k=>`<label><input type="radio" name="pay" value="${k}" data-chg="paytouch" ${pay===k?'checked':''}><span>${k==='unpaid'?'記帳未付':k==='prepaid'?'先付未記':PAY[k]}</span></label>`).join('')}</div>
    <label class="f">菜類（可複選；記帳未付必選）</label><div class="seg wrap">${[...new Set([...cats(),...((e&&e.cats)||[])])].map(c=>`<label><input type="checkbox" name="cats" value="${esc(c)}" ${e&&(e.cats||[]).includes(c)?'checked':''}><span>${esc(c)}</span></label>`).join('')}</div>
    ${DRV?`<input type="hidden" name="by" value="${esc(S.me)}">`:`<label class="f">經手人</label>${peopleSeg('by',e?e.by:S.me)}`}
-   <label class="f">日期</label><input type="date" name="date" value="${e?e.date:DRV?today():S.date}">
-   <div id="gdBox" ${pay==='unpaid'?'hidden':''}><label class="f">貨款日期（這筆是付哪幾天的貨，可複選）</label><div class="seg wrap">${gdOpts.map(x=>`<label><input type="checkbox" name="gd" data-chg="gd" value="${x}" ${gdSel.includes(x)?'checked':''}><span>${md(x)}（${wk(x)}）</span></label>`).join('')}</div><div id="splitBox" hidden></div></div>
+   <label class="f">日期</label><input type="date" name="date" data-chg="pdate" value="${e?e.date:DRV?today():S.date}">
+   <div id="gdBox" ${pay==='unpaid'?'hidden':''}><label class="f">貨款期間（這筆是付哪段期間的貨；付當天的貨不用改）</label>
+    <div class="addline" style="margin-top:0;align-items:center"><input type="date" name="gfrom" data-chg="gd" value="${gF}"><span>～</span><input type="date" name="gto" data-chg="gd" value="${gT}"></div>
+    <div class="seg wrap" style="margin-top:8px">${[[1,'當天'],[7,'近 7 天'],[10,'近 10 天'],[15,'近 15 天'],[30,'近 30 天']].map(q=>`<button type="button" class="add" style="border-style:solid" data-act="gq" data-n="${q[0]}">${q[1]}</button>`).join('')}</div><div id="splitBox" hidden></div></div>
    <div id="itemsBox" ${pay==='prepaid'||(e&&e.items)?'':'hidden'} ${e&&e.items?'data-keep="1"':''}><label class="f">品項（先付未記必填；或改以下方拍照品項）</label><textarea name="items" placeholder="例：高麗菜 5 件、青江菜 3 件">${esc(e?e.items:'')}</textarea></div>
    ${photoBox()}
    <label class="f">備註</label><input type="text" name="note" value="${esc(e?e.note:'')}" placeholder="選填">
@@ -517,7 +523,7 @@ function saveBuy(form){
   if(pending&&!items&&!F.photo&&!(old&&old.photo)){toast('先付未記請輸入品項或拍照品項');return}
   const ecats=[...form.querySelectorAll('input[name=cats]:checked')].map(i=>i.value),vendorPending=vid===UNKNOWN;
   if(pay==='unpaid'&&!ecats.length){toast('記帳未付請選擇菜類');return}
-  const gds=[...form.querySelectorAll('input[name=gd]:checked')].map(i=>i.value).sort();
+  const gds=rangeDates(d.gfrom,d.gto);
   let goodsSplit=null;
   if(pay!=='unpaid'&&new Set(gds.map(x=>x.slice(0,7))).size>1){
     goodsSplit=F.splitTouched?Object.fromEntries([...form.querySelectorAll('#splitBox input[data-ym]')].map(i=>[i.dataset.ym,num(i.value)])):allocByDays(amount,gds);
@@ -585,7 +591,8 @@ function download(blob,name){const a=document.createElement('a');a.href=URL.crea
 const ACT={
   tab:t=>{S.tab=t.dataset.tab;render();window.scrollTo(0,0)},
   day:t=>{const n=+t.dataset.n;S.date=n?addDays(S.date,n):today();render()},
-  buy:()=>openBuy(),close:()=>closeSheet(),who:()=>{if(DRV&&Store.mode==='local'&&S.ready)pickMe()},
+  buy:()=>openBuy(),
+  gq:t=>{const to=$('#fm [name=date]').value||today();$('#fm [name=gto]').value=to;$('#fm [name=gfrom]').value=addDays(to,1-(+t.dataset.n));F.gdTouched=+t.dataset.n>1;F.splitTouched=false;splitUI()},close:()=>closeSheet(),who:()=>{if(DRV&&Store.mode==='local'&&S.ready)pickMe()},
   newv:()=>{const b=$('#newv');b.hidden=!b.hidden;if(!b.hidden){document.querySelectorAll('#fm input[name=vendor]').forEach(i=>i.checked=false);$('#fm [name=nvname]').focus();setPay($('#fm input[name=nvtype]:checked').value)}},
   detail:t=>openDetail(t.dataset.id),edit:t=>openBuy(t.dataset.id),clear:t=>openBuy(t.dataset.id,true),void:t=>voidEntry(t.dataset.id),
   settle:t=>openSettle(t.dataset.id),
@@ -607,7 +614,7 @@ const ACT={
 };
 function splitUI(){
   const box=$('#splitBox'),fm=$('#fm');if(!box||!fm)return;
-  const ds=[...fm.querySelectorAll('input[name=gd]:checked')].map(i=>i.value),pay=(fm.querySelector('input[name=pay]:checked')||{}).value;
+  const ds=rangeDates(fm.querySelector('[name=gfrom]').value,fm.querySelector('[name=gto]').value),pay=(fm.querySelector('input[name=pay]:checked')||{}).value;
   const yms=[...new Set(ds.map(d=>d.slice(0,7)))].sort(),amount=num(fm.querySelector('[name=amount]').value);
   if(yms.length<2||pay==='unpaid'){box.hidden=true;box.innerHTML='';return}
   if(!F.splitTouched||yms.some(k=>!(k in F.split))||Object.keys(F.split).length!==yms.length){F.split=allocByDays(amount,ds);F.splitTouched=false}
@@ -623,7 +630,8 @@ const CHG={
   uname:t=>{Store.saveUser({uid:t.dataset.id,name:t.value})},
   vsel:t=>{$('#newv').hidden=true;const u=$('#unkTip');if(u)u.hidden=t.value!==UNKNOWN;setPay(t.dataset.type)},
   nvtype:t=>setPay(t.value),
-  gd:()=>{F.splitTouched=false;splitUI()},
+  gd:()=>{F.gdTouched=true;F.splitTouched=false;const a=$('#fm [name=gfrom]'),b=$('#fm [name=gto]');if(a.value&&b.value&&a.value>b.value)[a.value,b.value]=[b.value,a.value];splitUI()},
+  pdate:t=>{if(!F.gdTouched&&t.value){$('#fm [name=gfrom]').value=t.value;$('#fm [name=gto]').value=t.value;splitUI()}},
   paytouch:t=>{F.payTouched=true;payUI(t.value)},
   amttouch:()=>{F.amtTouched=true},
   billsum:()=>{const tot=sum([...document.querySelectorAll('#fm input[name=bill]:checked')],i=>+i.dataset.amt);$('#btot').textContent=fmt(tot);if(!F.amtTouched)$('#fm [name=amount]').value=tot},
