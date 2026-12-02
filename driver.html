@@ -110,6 +110,8 @@ dt{color:var(--sub)}dd{margin:0;text-align:right;font-weight:600}
 <script>
 /* ===================== 部署設定 ===================== */
 // 三項皆填入後即為「雲端同步＋LINE 登入」模式；FIREBASE_CONFIG 為 null 時為「本機模式」（資料僅存於此裝置）
+const ROLE = 'driver';   // 'boss'＝老闆端，'driver'＝司機端
+const DRV = ROLE==='driver';
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyDJSxp0sKNsfjznve6Nwg-0LviL0zUnnCI",
   authDomain: "caixian-xiluo.firebaseapp.com",
@@ -118,9 +120,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "1067482284857",
   appId: "1:1067482284857:web:1f5497db75f41aee16dee8"
 };
-const ROLE = 'driver';   // 'boss'＝老闆端，'driver'＝司機端
-const DRV = ROLE==='driver';
-const LIFF_ID = '2012916010-oVmRqCj0';         // LINE 登入頻道的 LIFF ID
+const LIFF_ID = DRV?'2012916010-Xk7FCSrT':'2012916010-fAmCnRyD';   // 兩端各自的 LIFF ID（端點分別為 driver.html／boss.html）
 const AUTH_ENDPOINT = 'https://caixian-xiluo-auth.pinkgary123.workers.dev/';   // 身分驗證服務網址（Cloudflare Worker）
 /* ==================================================== */
 
@@ -191,7 +191,9 @@ function FireStore(){
   async function lineSignIn(){
     const idToken=liff.getIDToken();let dec=null;try{dec=liff.getDecodedIDToken()}catch(e){}
     const relogin=why=>{ // 只自動重新登入一次，避免反覆跳轉
-      if(!sessionStorage.getItem('xl_relogin')&&!liff.isInClient()){sessionStorage.setItem('xl_relogin','1');liff.logout();liff.login({redirectUri:location.href.split('?')[0]});return true}
+      if(!sessionStorage.getItem('xl_relogin')){sessionStorage.setItem('xl_relogin','1');
+        if(liff.isInClient()){location.replace('https://liff.line.me/'+LIFF_ID);return true}   // 在 LINE 內：改由 LIFF 正式入口重新進入以取得憑證
+        liff.logout();liff.login({redirectUri:location.href.split('?')[0]});return true}
       throw new Error(why)};
     if(!idToken)return relogin('未取得 LINE 身分憑證（idToken 為空）');
     if(dec&&dec.exp*1000<Date.now())return relogin('LINE 身分憑證已過期，請關閉頁面後重新開啟');
