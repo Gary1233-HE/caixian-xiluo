@@ -348,7 +348,7 @@ function entryRow(e){
 function vHome(){
   const L=all().filter(e=>e.date===(DRV?today():S.date)&&(!DRV||(mine(e)&&(DRV_FLOAT||e.type==='buy')))).sort((a,b)=>b.createdAt-a.createdAt),ok=L.filter(e=>!e.void);
   const cash=sum(ok.filter(isCashOut),e=>e.amount),tr=sum(ok.filter(isTrOut),e=>e.amount),un=sum(ok.filter(e=>e.type==='buy'&&e.pay==='unpaid'),e=>e.amount);
-  return (DRV?'':dateNav()+`<div class="kpis"><div class="kpi cash"><span>現金支出</span><b class="num">${fmt(cash)}</b></div><div class="kpi unpaid"><span>記帳未付</span><b class="num">${fmt(un)}</b></div>${DRV?`<div class="kpi tr"><span>其中先付未記</span><b class="num">${fmt(sum(ok.filter(e=>e.pending),e=>e.amount))}</b></div>`:`<div class="kpi tr"><span>匯款支出</span><b class="num">${fmt(tr)}</b></div>`}</div>`)+`<button class="btn primary big" data-act="buy">＋ 記一筆貨款</button>${DRV?'':'<button class="btn big" data-act="daily">傳送日結到 LINE</button>'}
+  return (DRV?'':dateNav()+`<div class="kpis"><div class="kpi cash"><span>現金支出</span><b class="num">${fmt(cash)}</b></div><div class="kpi unpaid"><span>記帳未付</span><b class="num">${fmt(un)}</b></div>${DRV?`<div class="kpi tr"><span>其中先付未記</span><b class="num">${fmt(sum(ok.filter(e=>e.pending),e=>e.amount))}</b></div>`:`<div class="kpi tr"><span>匯款支出</span><b class="num">${fmt(tr)}</b></div>`}</div>`)+`<button class="btn primary big" data-act="buy">＋ 記一筆貨款</button>${DRV?'':'<div class="grid2" style="margin-bottom:12px"><button class="btn dark" data-act="dailyimg">日結表格圖片</button><button class="btn" data-act="daily">日結文字</button></div>'}
   <div class="card"><h2>${DRV?'今日明細':'當日明細'}（${L.length} 筆）</h2>${L.length?L.map(entryRow).join(''):'<div class="empty">本日尚無記錄</div>'}</div>`;
 }
 function vPay(){
@@ -574,6 +574,50 @@ function compress(file){return new Promise((res,rej)=>{const img=new Image(),u=U
   img.onload=()=>{let out;for(const [mx,q] of [[1280,.6],[1024,.5],[800,.45]]){const k=Math.min(1,mx/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);out=c.toDataURL('image/jpeg',q);if(out.length<700000)break}URL.revokeObjectURL(u);res(out)};
   img.onerror=()=>{URL.revokeObjectURL(u);rej()};img.src=u})}
 
+/* ===================== 日結表格圖片 ===================== */
+function dailyCanvas(){
+  const dt=S.date,ok=live().filter(e=>e.date===dt),tx=ok.filter(e=>e.type==='buy'||e.type==='settle').sort((a,b)=>a.createdAt-b.createdAt);
+  const short=e=>{const a=[...new Set(e.type==='buy'&&e.pay==='unpaid'?[e.date]:goodsOf(e))].sort();if(!a.length)return'';if(a.length===1)return md(a[0]);
+    const cont=addDays(a[0],a.length-1)===a[a.length-1];return `${md(a[0])}～${md(a[a.length-1])}`+(cont?'':`(${a.length}天)`)};
+  const payName=e=>e.type==='settle'?'結帳'+PAY[e.method]:e.pending?'先付未記':e.pay==='unpaid'?'記帳未付':PAY[e.pay];
+  const payColor=e=>e.type==='settle'?'#1F2937':e.pay==='unpaid'||e.pending?'#B45309':e.pay==='transfer'?'#1D4ED8':'#0F766E';
+  const rows=tx.map(e=>({c:[e.vendor,payName(e),fmt(e.amount),short(e),(e.type==='settle'?settleCats(e):(e.cats||[])).map(c=>c.length>2?c.replace(/類$/,''):c).join('、'),e.by||''],color:payColor(e)}));
+  const cols=[['廠商',195,'l'],['付款',150,'l'],['金額',135,'r'],['貨款日',245,'l'],['菜類',200,'l'],['經手',75,'l']];
+  const cash=sum(ok.filter(isCashOut),e=>e.amount),tr=sum(ok.filter(isTrOut),e=>e.amount),un=sum(ok.filter(e=>e.type==='buy'&&e.pay==='unpaid'),e=>e.amount),pd=sum(ok.filter(e=>e.type==='buy'&&e.pending),e=>e.amount);
+  const tot=[['現金支出',cash,'#0F766E'],['匯款支出',tr,'#1D4ED8'],['記帳未付（當日）',un,'#B45309'],['應付帳款總額（未結）',sum(openBills(),b=>b.amount),'#1F2937']];
+  if(pd)tot.splice(1,0,['　其中先付未記待補單',pd,'#B45309']);
+  const fl=holders().map(p=>{const x=floatStat(p.name,dt);return `${p.name}：領用 ${fmt(x.dOut)}　付現 ${fmt(x.dPaid)}　繳回 ${fmt(x.dBack)}　${x.bal<0?'代墊':'應繳回'} ${fmt(Math.abs(x.bal))}`});
+  const W=1080,P=40,RH=62,TH=132,F='"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif';
+  const n=Math.max(rows.length,1),H=TH+24+RH*(n+1)+28+56*tot.length+(fl.length?40+44*fl.length:0)+70;
+  const cv=document.createElement('canvas');cv.width=W;cv.height=H;const g=cv.getContext('2d');
+  g.fillStyle='#fff';g.fillRect(0,0,W,H);g.fillStyle='#1F2937';g.fillRect(0,0,W,TH);
+  g.fillStyle='#fff';g.textBaseline='middle';g.font='bold 46px '+F;g.fillText('西螺日結表',P,52);
+  g.font='28px '+F;g.fillStyle='#D1D5DB';g.fillText(`${dt}（${wk(dt)}）・採鮮農產行`,P,100);
+  g.textAlign='right';g.fillText(`共 ${rows.length} 筆`,W-P,100);g.textAlign='left';
+  const fit=(t,w)=>{t=String(t||'');if(g.measureText(t).width<=w)return t;while(t.length>1&&g.measureText(t+'…').width>w)t=t.slice(0,-1);return t+'…'};
+  let y=TH+24;g.fillStyle='#F3F4F6';g.fillRect(P,y,W-2*P,RH);g.font='bold 26px '+F;g.fillStyle='#6B7280';
+  let x=P;cols.forEach(c=>{g.textAlign=c[2]==='r'?'right':'left';g.fillText(c[0],c[2]==='r'?x+c[1]-14:x+14,y+RH/2);x+=c[1]});y+=RH;
+  if(!rows.length){g.textAlign='center';g.font='28px '+F;g.fillStyle='#9CA3AF';g.fillText('本日無進貨與付款記錄',W/2,y+RH/2);y+=RH}
+  rows.forEach((r,i)=>{if(i%2){g.fillStyle='#FAFAFA';g.fillRect(P,y,W-2*P,RH)}
+    x=P;r.c.forEach((t,k)=>{const c=cols[k];g.font=(k===0||k===2?'bold ':'')+(k===2?'30px ':k>=3?'24px ':'27px ')+F;g.fillStyle=k===1?r.color:'#1F2937';g.textAlign=c[2]==='r'?'right':'left';
+      g.fillText(fit(t,c[1]-24),c[2]==='r'?x+c[1]-14:x+14,y+RH/2);x+=c[1]});
+    g.strokeStyle='#E5E7EB';g.lineWidth=1;g.beginPath();g.moveTo(P,y+RH);g.lineTo(W-P,y+RH);g.stroke();y+=RH});
+  y+=28;g.strokeStyle='#1F2937';g.lineWidth=3;g.beginPath();g.moveTo(P,y);g.lineTo(W-P,y);g.stroke();
+  tot.forEach(t=>{g.textAlign='left';g.font='28px '+F;g.fillStyle='#374151';g.fillText(t[0],P+14,y+28);g.textAlign='right';g.font='bold 34px '+F;g.fillStyle=t[2];g.fillText(fmt(t[1]),W-P-14,y+28);y+=56});
+  if(fl.length){y+=12;g.strokeStyle='#E5E7EB';g.lineWidth=1;g.beginPath();g.moveTo(P,y);g.lineTo(W-P,y);g.stroke();y+=28;
+    g.textAlign='left';g.font='bold 24px '+F;g.fillStyle='#6B7280';g.fillText('備用金',P+14,y-4);
+    g.font='26px '+F;g.fillStyle='#1F2937';fl.forEach(t=>{y+=44;g.fillText(fit(t,W-2*P-28),P+14,y-8)})}
+  g.textAlign='right';g.font='22px '+F;g.fillStyle='#9CA3AF';const now=new Date();g.fillText(`製表 ${dstr(now)} ${pad(now.getHours())}:${pad(now.getMinutes())}・${S.me||''}`,W-P,H-30);
+  return cv;
+}
+function openDailyImg(){
+  const cv=dailyCanvas();F={img:cv,imgName:`西螺日結_${S.date}.png`};
+  openSheet(head('日結表格圖片')+`<img class="pic" style="margin-top:8px" src="${cv.toDataURL('image/png')}" alt="日結表">
+   <div class="grid2" style="margin-top:14px"><button class="btn primary" data-act="imgshare">分享到 LINE</button><button class="btn" data-act="imgsave">下載圖片</button></div>
+   <p class="note">按「分享到 LINE」後在分享選單選 LINE 與對象；若沒有反應，請長按上方圖片選「儲存影像」或「分享」。日期依記帳頁目前所選日期（${md(S.date)}）。</p>`);
+}
+function imgBlob(){return new Promise(r=>F.img.toBlob(r,'image/png'))}
+
 /* ===================== 匯出 ===================== */
 async function exportMonth(){
   const a=S.rep,ym=S.month;if(!a)return;
@@ -607,6 +651,11 @@ const ACT={
   settle:t=>openSettle(t.dataset.id),
   float:t=>openFloat(t.dataset.kind,t.dataset.p),
   export:()=>exportMonth(),
+  dailyimg:()=>openDailyImg(),
+  imgsave:async()=>{download(await imgBlob(),F.imgName)},
+  imgshare:async()=>{const f=new File([await imgBlob()],F.imgName,{type:'image/png'});
+    try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});return}}catch(e){if(e&&e.name==='AbortError')return}
+    toast('此瀏覽器不支援直接分享，請長按圖片儲存或分享')},
   weblogin:()=>{liff.login({redirectUri:location.href.split('?')[0]})},
   daily:async()=>{const t=dailyText();try{await navigator.clipboard.writeText(t)}catch(e){}
     try{if(window.liff&&liff.isInClient()&&liff.isApiAvailable('shareTargetPicker')){await liff.shareTargetPicker([{type:'text',text:t}]);return}}catch(e){}
