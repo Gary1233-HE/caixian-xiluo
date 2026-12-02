@@ -147,7 +147,7 @@ const PAY={cash:'現金',unpaid:'記帳',transfer:'匯款'};
 const S={tab:'home',me:localStorage.getItem('xl_me_'+ROLE)||'',date:today(),month:today().slice(0,7),
   entries:new Map(),vendors:new Map(),
   config:{people:[{name:'老闆',float:false},{name:'司機',float:true}]},
-  ready:false,authed:true,monthCache:{},users:new Map(),block:null,sub:''};
+  ready:false,authed:true,monthCache:{},users:new Map(),block:null,sub:'',gate:false};
 
 /* ===================== 資料層 ===================== */
 function LocalStore(){
@@ -224,8 +224,7 @@ function FireStore(){
     async init(){
       await loadScript('https://static.line-scdn.net/liff/edge/2/sdk.js');
       await liff.init({liffId:LIFF_ID});
-      if(!liff.isLoggedIn()){if(sessionStorage.getItem('xl_login_try')){sessionStorage.removeItem('xl_login_try');block('LINE 登入未完成（登入後仍未取得登入狀態）。請截圖此畫面回報。網址：'+location.href.slice(0,200));return}sessionStorage.setItem('xl_login_try','1');liff.login({redirectUri:location.href.split('?')[0]});return}
-      sessionStorage.removeItem('xl_login_try');
+      if(!liff.isLoggedIn()){S.gate=true;S.ready=true;render();return}   // 尚未登入：顯示入口選擇，不自動跳轉
       await loadScript(base+'app-compat.js');
       await Promise.all([loadScript(base+'firestore-compat.js'),loadScript(base+'auth-compat.js')]);
       firebase.initializeApp(FIREBASE_CONFIG);db=firebase.firestore();auth=firebase.auth();
@@ -292,6 +291,7 @@ function render(){
   $('#nav').innerHTML=TABS.map(t=>`<button data-act="tab" data-tab="${t[0]}" class="${S.tab===t[0]?'on':''}"><i>${t[1]}</i>${t[2]}</button>`).join('');
   const m=$('#main');
   if(!S.ready){m.innerHTML='<div class="empty">載入中…</div>';return}
+  if(S.gate){m.innerHTML=`<div class="card"><h2>${DRV?'司機端':'老闆端'}・請先登入</h2><a class="btn primary big" style="text-decoration:none;margin-top:6px" href="https://liff.line.me/${LIFF_ID}" target="_blank" rel="noopener">用 LINE 開啟（建議）</a><p class="note" style="margin:0 0 14px">手機請按此鈕，會直接在 LINE 裡開啟，不需輸入帳號密碼。</p><button class="btn big" data-act="weblogin">在此瀏覽器登入</button><p class="note" style="margin:0">電腦使用請按此鈕，以 LINE 帳號或行動條碼登入。</p></div>`;return}
   if(S.block){m.innerHTML=`<div class="card"><h2>${DRV?'司機端':'老闆端'}</h2><p>${esc(S.block)}</p><p class="note">LINE 識別碼：<span class="num" style="user-select:all">${esc(S.sub)}</span></p></div>`;return}
   m.innerHTML=({home:vHome,pay:vPay,float:vFloat,rep:vRep,set:vSet})[S.tab]();
   if(S.tab==='rep')loadRep();
@@ -540,6 +540,7 @@ const ACT={
   settle:t=>openSettle(t.dataset.id),
   float:t=>openFloat(t.dataset.kind,t.dataset.p),
   export:()=>exportMonth(),
+  weblogin:()=>{liff.login({redirectUri:location.href.split('?')[0]})},
   daily:async()=>{const t=dailyText();try{await navigator.clipboard.writeText(t)}catch(e){}
     try{if(window.liff&&liff.isInClient()&&liff.isApiAvailable('shareTargetPicker')){await liff.shareTargetPicker([{type:'text',text:t}]);return}}catch(e){}
     location.href='https://line.me/R/share?text='+encodeURIComponent(t)},
