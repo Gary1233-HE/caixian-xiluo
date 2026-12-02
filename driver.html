@@ -145,6 +145,9 @@ const VTYPE={daily:'日結現金',weekly:'週帳',transfer:'匯款'};
 const UNKNOWN='_unknown',UNKNOWN_NAME='待確認廠商';
 const DEFAULT_CATS=['葉菜類','根莖類','瓜果類','菇類','辛香料','水果','其他'];
 const cats=()=>(S.config.cats&&S.config.cats.length?S.config.cats:DEFAULT_CATS);
+const offW=()=>Array.isArray(S.config.offWeekdays)?S.config.offWeekdays:[0];   // 預設週日休市
+const offD=()=>S.config.offDates||[];
+const isOff=d=>offW().includes(new Date(d+'T00:00:00').getDay())||offD().includes(d);
 const rangeDates=(f,t)=>{if(!f&&!t)return[];f=f||t;t=t||f;if(f>t)[f,t]=[t,f];const o=[];for(let d=f;d<=t&&o.length<120;d=addDays(d,1))o.push(d);return o};
 const fmtDates=a=>{a=[...new Set(a)].sort();if(!a.length)return'';if(a.length===1)return md(a[0]);
   const cont=addDays(a[0],a.length-1)===a[a.length-1];   // 連續期間以「起～迄」表示
@@ -397,6 +400,9 @@ function vSet(){
   <div class="card"><h2>廠商（${vs.length} 家）</h2>${vs.length?vs.map(v=>`<div class="set" style="${v.off?'opacity:.5':''}"><b>${esc(v.name)}</b><select data-chg="vtype" data-id="${v.id}">${Object.keys(VTYPE).map(k=>`<option value="${k}" ${v.type===k?'selected':''}>${VTYPE[k]}</option>`).join('')}</select><button class="btn sm" data-act="voff" data-id="${v.id}">${v.off?'啟用':'停用'}</button></div>`).join(''):'<div class="empty">尚無廠商，可於此新增或記帳時直接建立</div>'}
    <div class="addline"><input type="text" id="vname" placeholder="新增廠商名稱"><select id="vtype" style="width:auto">${Object.keys(VTYPE).map(k=>`<option value="${k}">${VTYPE[k]}</option>`).join('')}</select><button class="btn dark" data-act="vadd">新增</button></div>
    <p class="note">付款類型決定記帳時的預設付款方式：日結現金→現金、週帳→記帳未付、匯款→匯款。</p></div>
+  <div class="card"><h2>休市日（填貨款期間時自動排除）</h2><div class="seg wrap">${'日一二三四五六'.split('').map((w,i)=>`<label><input type="checkbox" data-chg="offw" data-i="${i}" ${offW().includes(i)?'checked':''}><span>週${w}</span></label>`).join('')}</div>
+   <div class="seg wrap" style="margin-top:10px">${offD().map((d,i)=>`<span class="btn sm" data-act="odel" data-i="${i}">${d}（${wk(d)}） ✕</span>`).join('')}</div>
+   <div class="addline"><input type="date" id="odate"><button class="btn dark" data-act="oadd">新增休市日</button></div><p class="note">勾選每週固定休市的星期；過年、颱風等特定日期可另外新增。司機記帳時仍可自行增減。</p></div>
   <div class="card"><h2>菜類（記帳時可複選）</h2><div class="seg wrap">${cats().map((c,i)=>`<span class="btn sm" data-act="cdel" data-i="${i}">${esc(c)} ✕</span>`).join('')}</div><div class="addline"><input type="text" id="cname" placeholder="新增菜類"><button class="btn dark" data-act="cadd">新增</button></div><p class="note">點選即移除；既有記錄不受影響。</p></div>
   <div class="card"><h2>資料</h2><div class="grid2"><button class="btn" data-act="backup">匯出備份檔</button><label class="btn">匯入備份檔<input type="file" accept=".json,application/json" hidden data-chg="restore"></label></div>
    <p class="note">模式：${Store.mode==='local'?'本機模式':'雲端同步（Firebase）'}。備份檔不含單據照片。</p>${Store.mode==='cloud'?'<button class="btn danger" data-act="logout">登出此裝置</button>':''}</div>`;
@@ -430,8 +436,9 @@ const peopleSeg=(name,sel,list)=>`<div class="seg wrap">${(list||S.config.people
 const photoBox=()=>`<label class="f">單據／品項照片</label><div class="photo"><label class="btn">拍照<input type="file" accept="image/*" capture="environment" hidden data-chg="photo"></label><label class="btn">相簿<input type="file" accept="image/*" hidden data-chg="photo"></label><img id="thumb" hidden></div>`;
 function pickMe(){openSheet(`<h3>請選擇本機使用者</h3><p class="note">之後記帳將自動以此身分為經手人，可於「設定」變更。</p><div class="seg wrap">${meList().map(p=>`<label><input type="radio" name="me" value="${esc(p.name)}" data-chg="me" ${p.name===S.me?'checked':''}><span>${esc(p.name)}</span></label>`).join('')}</div>`,!S.me)}
 
+const gF0=e=>[...e.goodsDates].sort()[0],gT0=e=>[...e.goodsDates].sort().slice(-1)[0];
 function openBuy(id,clear){
-  const e=id?S.entries.get(id):null;F={kind:'buy',id,photo:null,gdTouched:!!(e&&e.goodsDates&&!(e.goodsDates.length===1&&e.goodsDates[0]===e.date)),payTouched:!!e,clear:!!clear,split:e&&e.goodsSplit?{...e.goodsSplit}:{},splitTouched:!!(e&&e.goodsSplit)};
+  const e=id?S.entries.get(id):null;F={kind:'buy',id,photo:null,gdState:(e&&e.goodsDates&&e.goodsDates.length>1)?Object.fromEntries(rangeDates(gF0(e),gT0(e)).map(x=>[x,e.goodsDates.includes(x)])):{},gdTouched:!!(e&&e.goodsDates&&!(e.goodsDates.length===1&&e.goodsDates[0]===e.date)),payTouched:!!e,clear:!!clear,split:e&&e.goodsSplit?{...e.goodsSplit}:{},splitTouched:!!(e&&e.goodsSplit)};
   const cnt={};live().forEach(x=>{if(x.type==='buy')cnt[x.vendorId]=(cnt[x.vendorId]||0)+1});
   const vs=[...S.vendors.values()].filter(v=>(!v.off&&(!DRV||v.type!=='transfer'))||(e&&e.vendorId===v.id)).sort((a,b)=>(cnt[b.id]||0)-(cnt[a.id]||0)||a.name.localeCompare(b.name,'zh-Hant'));
   const pay=e?(e.pending&&!clear?'prepaid':e.pay):'cash';
@@ -449,12 +456,13 @@ function openBuy(id,clear){
    <label class="f">日期</label><input type="date" name="date" data-chg="pdate" value="${e?e.date:DRV?today():S.date}">
    <div id="gdBox" ${pay==='unpaid'?'hidden':''}><label class="f">貨款期間（這筆是付哪段期間的貨；付當天的貨不用改）</label>
     <div class="addline" style="margin-top:0;align-items:center"><input type="date" name="gfrom" data-chg="gd" value="${gF}"><span>～</span><input type="date" name="gto" data-chg="gd" value="${gT}"></div>
-    <div class="seg wrap" style="margin-top:8px">${[[1,'當天'],[7,'近 7 天'],[10,'近 10 天'],[15,'近 15 天'],[30,'近 30 天']].map(q=>`<button type="button" class="add" style="border-style:solid" data-act="gq" data-n="${q[0]}">${q[1]}</button>`).join('')}</div><div id="splitBox" hidden></div></div>
+    <div class="seg wrap" style="margin-top:8px">${[[1,'當天'],[7,'近 7 天'],[10,'近 10 天'],[15,'近 15 天'],[30,'近 30 天']].map(q=>`<button type="button" class="add" style="border-style:solid" data-act="gq" data-n="${q[0]}">${q[1]}</button>`).join('')}</div>
+    <p class="note" id="gdNote" hidden style="margin:10px 0 6px"></p><div class="seg wrap" id="gdDays"></div><div id="splitBox" hidden></div></div>
    <div id="itemsBox" ${pay==='prepaid'||(e&&e.items)?'':'hidden'} ${e&&e.items?'data-keep="1"':''}><label class="f">品項（先付未記必填；或改以下方拍照品項）</label><textarea name="items" placeholder="例：高麗菜 5 件、青江菜 3 件">${esc(e?e.items:'')}</textarea></div>
    ${photoBox()}
    <label class="f">備註</label><input type="text" name="note" value="${esc(e?e.note:'')}" placeholder="選填">
    <button class="btn primary big" style="margin-top:18px">儲存</button></form>`);
-  splitUI();
+  gdRender();splitUI();
 }
 function openSettle(vid){
   if(vid===UNKNOWN){toast('請先為該筆指定廠商');return}
@@ -523,7 +531,8 @@ function saveBuy(form){
   if(pending&&!items&&!F.photo&&!(old&&old.photo)){toast('先付未記請輸入品項或拍照品項');return}
   const ecats=[...form.querySelectorAll('input[name=cats]:checked')].map(i=>i.value),vendorPending=vid===UNKNOWN;
   if(pay==='unpaid'&&!ecats.length){toast('記帳未付請選擇菜類');return}
-  const gds=rangeDates(d.gfrom,d.gto);
+  const gds=currentGds();
+  if(pay!=='unpaid'&&!gds.length){toast('請至少保留一天貨款日');return}
   let goodsSplit=null;
   if(pay!=='unpaid'&&new Set(gds.map(x=>x.slice(0,7))).size>1){
     goodsSplit=F.splitTouched?Object.fromEntries([...form.querySelectorAll('#splitBox input[data-ym]')].map(i=>[i.dataset.ym,num(i.value)])):allocByDays(amount,gds);
@@ -592,7 +601,7 @@ const ACT={
   tab:t=>{S.tab=t.dataset.tab;render();window.scrollTo(0,0)},
   day:t=>{const n=+t.dataset.n;S.date=n?addDays(S.date,n):today();render()},
   buy:()=>openBuy(),
-  gq:t=>{const to=$('#fm [name=date]').value||today();$('#fm [name=gto]').value=to;$('#fm [name=gfrom]').value=addDays(to,1-(+t.dataset.n));F.gdTouched=+t.dataset.n>1;F.splitTouched=false;splitUI()},close:()=>closeSheet(),who:()=>{if(DRV&&Store.mode==='local'&&S.ready)pickMe()},
+  gq:t=>{const to=$('#fm [name=date]').value||today();$('#fm [name=gto]').value=to;$('#fm [name=gfrom]').value=addDays(to,1-(+t.dataset.n));F.gdTouched=+t.dataset.n>1;F.splitTouched=false;gdRender();splitUI()},close:()=>closeSheet(),who:()=>{if(DRV&&Store.mode==='local'&&S.ready)pickMe()},
   newv:()=>{const b=$('#newv');b.hidden=!b.hidden;if(!b.hidden){document.querySelectorAll('#fm input[name=vendor]').forEach(i=>i.checked=false);$('#fm [name=nvname]').focus();setPay($('#fm input[name=nvtype]:checked').value)}},
   detail:t=>openDetail(t.dataset.id),edit:t=>openBuy(t.dataset.id),clear:t=>openBuy(t.dataset.id,true),void:t=>voidEntry(t.dataset.id),
   settle:t=>openSettle(t.dataset.id),
@@ -606,15 +615,27 @@ const ACT={
   logout:()=>Store.logout(),
   padd:()=>{const n=$('#pname').value.trim();if(!n)return;if(S.config.people.some(p=>p.name===n)){toast('姓名已存在');return}Store.saveConfig({...S.config,people:[...S.config.people,{name:n,float:false}]})},
   pdel:t=>{const p=S.config.people[+t.dataset.i];if(S.config.people.length<=1){toast('至少保留一位人員');return}if(!confirm(`移除人員「${p.name}」？既有記錄不受影響。`))return;Store.saveConfig({...S.config,people:S.config.people.filter((_,i)=>i!==+t.dataset.i)})},
+  oadd:()=>{const d=$('#odate').value;if(!d||offD().includes(d))return;Store.saveConfig({...S.config,offDates:[...offD(),d].sort()})},
+  odel:t=>{Store.saveConfig({...S.config,offDates:offD().filter((_,i)=>i!==+t.dataset.i)})},
   cadd:()=>{const n=$('#cname').value.trim();if(!n)return;if(cats().includes(n)){toast('已存在');return}Store.saveConfig({...S.config,cats:[...cats(),n]})},
   cdel:t=>{const c=cats()[+t.dataset.i];if(cats().length<=1||!confirm(`移除菜類「${c}」？`))return;Store.saveConfig({...S.config,cats:cats().filter((_,i)=>i!==+t.dataset.i)})},
   vadd:()=>{const n=$('#vname').value.trim();if(!n)return;if([...S.vendors.values()].some(v=>v.name===n)){toast('廠商已存在');return}Store.saveVendor({id:uid(),name:n,type:$('#vtype').value,off:false})},
   voff:t=>{const v=S.vendors.get(t.dataset.id);Store.saveVendor({...v,off:!v.off})},
   backup:()=>{const o={v:1,at:new Date().toISOString(),entries:all(),vendors:[...S.vendors.values()],config:S.config};download(new Blob([JSON.stringify(o)],{type:'application/json'}),`西螺記帳備份_${today()}.json`)}
 };
+const gdOn=d=>d in F.gdState?F.gdState[d]:!isOff(d);
+function currentGds(){const fm=$('#fm');if(!fm||!fm.querySelector('[name=gfrom]'))return[];const all=rangeDates(fm.querySelector('[name=gfrom]').value,fm.querySelector('[name=gto]').value);return all.length<=1?all:all.filter(gdOn)}
+function gdRender(){
+  const box=$('#gdDays'),note=$('#gdNote'),fm=$('#fm');if(!box||!fm)return;
+  const all=rangeDates(fm.querySelector('[name=gfrom]').value,fm.querySelector('[name=gto]').value);
+  if(all.length<=1){box.innerHTML='';note.hidden=true;return}
+  if(!all.some(gdOn))all.forEach(d=>F.gdState[d]=true);
+  box.innerHTML=all.map(d=>`<label><input type="checkbox" name="gd" value="${d}" data-chg="gdc" ${gdOn(d)?'checked':''}><span style="padding:7px 8px;font-size:13.5px;font-weight:500">${md(d)}(${wk(d)})</span></label>`).join('');
+  note.hidden=false;note.textContent=`期間內有貨 ${all.filter(gdOn).length} 天（休市日已自動排除；沒進貨的日子請點掉）`;
+}
 function splitUI(){
   const box=$('#splitBox'),fm=$('#fm');if(!box||!fm)return;
-  const ds=rangeDates(fm.querySelector('[name=gfrom]').value,fm.querySelector('[name=gto]').value),pay=(fm.querySelector('input[name=pay]:checked')||{}).value;
+  const ds=currentGds(),pay=(fm.querySelector('input[name=pay]:checked')||{}).value;
   const yms=[...new Set(ds.map(d=>d.slice(0,7)))].sort(),amount=num(fm.querySelector('[name=amount]').value);
   if(yms.length<2||pay==='unpaid'){box.hidden=true;box.innerHTML='';return}
   if(!F.splitTouched||yms.some(k=>!(k in F.split))||Object.keys(F.split).length!==yms.length){F.split=allocByDays(amount,ds);F.splitTouched=false}
@@ -630,8 +651,10 @@ const CHG={
   uname:t=>{Store.saveUser({uid:t.dataset.id,name:t.value})},
   vsel:t=>{$('#newv').hidden=true;const u=$('#unkTip');if(u)u.hidden=t.value!==UNKNOWN;setPay(t.dataset.type)},
   nvtype:t=>setPay(t.value),
-  gd:()=>{F.gdTouched=true;F.splitTouched=false;const a=$('#fm [name=gfrom]'),b=$('#fm [name=gto]');if(a.value&&b.value&&a.value>b.value)[a.value,b.value]=[b.value,a.value];splitUI()},
-  pdate:t=>{if(!F.gdTouched&&t.value){$('#fm [name=gfrom]').value=t.value;$('#fm [name=gto]').value=t.value;splitUI()}},
+  offw:t=>{const i=+t.dataset.i,w=offW().filter(x=>x!==i);if(t.checked)w.push(i);Store.saveConfig({...S.config,offWeekdays:w.sort()})},
+  gd:()=>{F.gdTouched=true;F.splitTouched=false;const a=$('#fm [name=gfrom]'),b=$('#fm [name=gto]');if(a.value&&b.value&&a.value>b.value)[a.value,b.value]=[b.value,a.value];gdRender();splitUI()},
+  gdc:t=>{F.gdState[t.value]=t.checked;F.gdTouched=true;F.splitTouched=false;if(!currentGds().length){F.gdState[t.value]=true;t.checked=true;toast('請至少保留一天')}gdRender();splitUI()},
+  pdate:t=>{if(!F.gdTouched&&t.value){$('#fm [name=gfrom]').value=t.value;$('#fm [name=gto]').value=t.value;gdRender();splitUI()}},
   paytouch:t=>{F.payTouched=true;payUI(t.value)},
   amttouch:()=>{F.amtTouched=true},
   billsum:()=>{const tot=sum([...document.querySelectorAll('#fm input[name=bill]:checked')],i=>+i.dataset.amt);$('#btot').textContent=fmt(tot);if(!F.amtTouched)$('#fm [name=amount]').value=tot},
