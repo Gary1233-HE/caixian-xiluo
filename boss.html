@@ -248,7 +248,7 @@ function monthAgg(list,ym){
   const a={buy:sum(buys,e=>e.amount),buyCash:sum(buys.filter(e=>e.pay==='cash'),e=>e.amount),
     buyTr:sum(buys.filter(e=>e.pay==='transfer'),e=>e.amount),buyCredit:sum(buys.filter(e=>e.pay==='unpaid'),e=>e.amount),
     paidCash:sum(L.filter(isCashOut),e=>e.amount),paidTr:sum(L.filter(isTrOut),e=>e.amount),
-    discount:sum(sets,e=>(e.billTotal||0)-e.amount),unpaid:sum(buys.filter(e=>e.open),e=>e.amount),
+    discount:sum(sets,e=>(e.billTotal||0)-e.amount),unpaid:sum(buys.filter(e=>e.open),e=>e.amount),pending:sum(buys.filter(e=>e.pending),e=>e.amount),
     vendors:{},days:{},list:L};
   for(const e of L){
     if(e.type==='buy'||e.type==='settle'){
@@ -281,7 +281,7 @@ function render(){
 function dateNav(){return `<div class="datenav"><button data-act="day" data-n="-1">◀</button><div class="d">${md(S.date)}（${wk(S.date)}）${S.date===today()?' 今日':''}<input type="date" value="${S.date}" data-chg="date"></div><button data-act="day" data-n="1">▶</button>${S.date!==today()?'<button data-act="day" data-n="0">今天</button>':''}</div>`}
 function entryRow(e){
   let title,tag,sub=[];
-  if(e.type==='buy'){title=e.vendor;tag=`<span class="tag ${e.pay}">${PAY[e.pay]}</span>`+(e.pay==='unpaid'&&!e.open&&!e.void?'<span class="tag settle">已結</span>':'')}
+  if(e.type==='buy'){title=e.vendor;tag=`<span class="tag ${e.pay}">${PAY[e.pay]}</span>`+(e.pending?'<span class="tag unpaid">先付未記</span>':'')+(e.pay==='unpaid'&&!e.open&&!e.void?'<span class="tag settle">已結</span>':'')}
   else if(e.type==='settle'){title=e.vendor;tag=`<span class="tag settle">結帳</span><span class="tag ${e.method}">${PAY[e.method]}</span>`;sub.push((e.billIds||[]).length+' 張單')}
   else{title='備用金'+(e.type==='float_out'?'領用':'繳回')+'－'+e.person;tag=`<span class="tag">${e.type==='float_out'?'領用':'繳回'}</span>`}
   if(e.void)tag='<span class="tag void">作廢</span>'+tag;
@@ -293,16 +293,18 @@ function entryRow(e){
 function vHome(){
   const L=all().filter(e=>e.date===S.date&&(!DRV||mine(e))).sort((a,b)=>b.createdAt-a.createdAt),ok=L.filter(e=>!e.void);
   const cash=sum(ok.filter(isCashOut),e=>e.amount),tr=sum(ok.filter(isTrOut),e=>e.amount),un=sum(ok.filter(e=>e.type==='buy'&&e.pay==='unpaid'),e=>e.amount);
-  return dateNav()+`<div class="kpis" ${DRV?'style="grid-template-columns:1fr 1fr"':''}><div class="kpi cash"><span>現金支出</span><b class="num">${fmt(cash)}</b></div><div class="kpi unpaid"><span>記帳未付</span><b class="num">${fmt(un)}</b></div>${DRV?'':`<div class="kpi tr"><span>匯款支出</span><b class="num">${fmt(tr)}</b></div>`}</div>
+  return dateNav()+`<div class="kpis"><div class="kpi cash"><span>現金支出</span><b class="num">${fmt(cash)}</b></div><div class="kpi unpaid"><span>記帳未付</span><b class="num">${fmt(un)}</b></div>${DRV?`<div class="kpi tr"><span>其中先付未記</span><b class="num">${fmt(sum(ok.filter(e=>e.pending),e=>e.amount))}</b></div>`:`<div class="kpi tr"><span>匯款支出</span><b class="num">${fmt(tr)}</b></div>`}</div>
   <button class="btn primary big" data-act="buy">＋ 記一筆貨款</button>${DRV?'':'<button class="btn big" data-act="daily">傳送日結到 LINE</button>'}
   <div class="card"><h2>當日明細（${L.length} 筆）</h2>${L.length?L.map(entryRow).join(''):'<div class="empty">本日尚無記錄</div>'}</div>`;
 }
 function vPay(){
   const bills=openBills(),g={};
+  const pend=live().filter(e=>e.type==='buy'&&e.pending).sort((a,b)=>a.date<b.date?-1:1);
   bills.forEach(b=>{const v=g[b.vendorId]||(g[b.vendorId]={id:b.vendorId,name:b.vendor,amt:0,n:0,first:b.date});v.amt+=b.amount;v.n++;if(b.date<v.first)v.first=b.date});
   const vs=Object.values(g).sort((a,b)=>b.amt-a.amt);
   const sets=live().filter(e=>e.type==='settle').sort((a,b)=>b.date===a.date?b.createdAt-a.createdAt:(b.date>a.date?1:-1)).slice(0,10);
   return `<div class="card"><div class="total"><h2 style="margin:0">應付帳款總額（未結）</h2><b class="num">${fmt(sum(bills,b=>b.amount))}</b></div><div class="note">${vs.length} 家廠商・${bills.length} 張未結帳單</div></div>
+  ${pend.length?`<div class="card"><div class="total"><h2 style="margin:0">先付未記（待補單）</h2><b class="num">${fmt(sum(pend,e=>e.amount))}</b></div><div class="note">司機已付現、單據尚未補齊；點入後按「補單核銷」</div>${pend.map(e=>`<div class="row" data-act="detail" data-id="${e.id}"><div class="l"><b>${esc(e.vendor)}</b><small>${md(e.date)}（${wk(e.date)}） · ${esc(e.by||'')}</small></div><div class="r num">${fmt(e.amount)}</div></div>`).join('')}</div>`:''}
   <div class="card"><h2>各廠商未付餘額</h2>${vs.length?vs.map(v=>`<div class="row" data-act="settle" data-id="${v.id}"><div class="l"><b>${esc(v.name)}</b><small>${v.n} 張・最早 ${md(v.first)}</small></div><div class="r num" style="color:var(--amber)">${fmt(v.amt)}</div><span class="btn sm dark">結帳</span></div>`).join(''):'<div class="empty">目前無未付帳款</div>'}</div>
   <div class="card"><h2>近期結帳紀錄</h2>${sets.length?sets.map(e=>`<div class="row" data-act="detail" data-id="${e.id}"><div class="l"><b>${esc(e.vendor)}</b><small>${md(e.date)} · <span class="tag ${e.method}">${PAY[e.method]}</span>${esc(e.by||'')}</small></div><div class="r num">${fmt(e.amount)}</div></div>`).join(''):'<div class="empty">尚無結帳紀錄</div>'}</div>`;
 }
@@ -328,7 +330,7 @@ async function loadRep(){
   box.innerHTML=`<div class="card"><h2>進貨金額（權責基礎）</h2><div class="total"><span>本月進貨總額</span><b class="num">${fmt(a.buy)}</b></div>
    <div class="grid2" style="grid-template-columns:repeat(3,1fr);margin-top:10px"><div class="stat"><span>現金進貨</span><b class="num">${fmt(a.buyCash)}</b></div><div class="stat"><span>記帳進貨</span><b class="num">${fmt(a.buyCredit)}</b></div><div class="stat"><span>匯款進貨</span><b class="num">${fmt(a.buyTr)}</b></div></div></div>
   <div class="card"><h2>實際付款（現金基礎）</h2><div class="total"><span>本月付款總額</span><b class="num">${fmt(a.paidCash+a.paidTr)}</b></div>
-   <div class="grid2" style="margin-top:10px"><div class="stat"><span>現金支出</span><b class="num">${fmt(a.paidCash)}</b></div><div class="stat"><span>匯款支出</span><b class="num">${fmt(a.paidTr)}</b></div><div class="stat"><span>本月帳單尚未結</span><b class="num" style="color:var(--amber)">${fmt(a.unpaid)}</b></div><div class="stat"><span>結帳折讓／尾差</span><b class="num">${fmt(a.discount)}</b></div></div></div>
+   <div class="grid2" style="margin-top:10px"><div class="stat"><span>現金支出</span><b class="num">${fmt(a.paidCash)}</b></div><div class="stat"><span>匯款支出</span><b class="num">${fmt(a.paidTr)}</b></div><div class="stat"><span>本月帳單尚未結</span><b class="num" style="color:var(--amber)">${fmt(a.unpaid)}</b></div><div class="stat"><span>結帳折讓／尾差</span><b class="num">${fmt(a.discount)}</b></div><div class="stat" style="grid-column:1/-1"><span>現金支出中「先付未記」尚待補單</span><b class="num" style="color:var(--amber)">${fmt(a.pending)}</b></div></div></div>
   <div class="card"><h2>廠商彙總</h2>${vs.length?`<table><thead><tr><th>廠商</th><th>進貨</th><th>本月付款</th><th>未結</th></tr></thead><tbody>${vs.map(v=>`<tr><td>${esc(v.name)}</td><td class="num">${fmt(v.buy)}</td><td class="num">${fmt(v.paid)}</td><td class="num">${fmt(v.unpaid)}</td></tr>`).join('')}</tbody><tfoot><tr><td>合計</td><td class="num">${fmt(a.buy)}</td><td class="num">${fmt(a.paidCash+a.paidTr)}</td><td class="num">${fmt(a.unpaid)}</td></tr></tfoot></table>`:'<div class="empty">本月無資料</div>'}</div>
   <div class="card"><h2>每日彙總</h2>${ds.length?`<table><thead><tr><th>日期</th><th>進貨</th><th>付現</th><th>匯款</th></tr></thead><tbody>${ds.map(d=>`<tr><td>${md(d)}（${wk(d)}）</td><td class="num">${fmt(a.days[d].buy)}</td><td class="num">${fmt(a.days[d].cash)}</td><td class="num">${fmt(a.days[d].tr)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">本月無資料</div>'}</div>
   <button class="btn dark big" data-act="export">匯出 Excel（${ym}）</button>`;
@@ -354,7 +356,8 @@ function dailyText(){
   const dt=S.date,ok=live().filter(e=>e.date===dt),L=[`【西螺日結】${dt}（${wk(dt)}）`,
     `現金支出：${fmt(sum(ok.filter(isCashOut),e=>e.amount))}`,`匯款支出：${fmt(sum(ok.filter(isTrOut),e=>e.amount))}`,
     `記帳未付：${fmt(sum(ok.filter(e=>e.type==='buy'&&e.pay==='unpaid'),e=>e.amount))}`];
-  const g={};ok.filter(e=>e.type==='buy').forEach(e=>{const k=e.vendor+'｜'+PAY[e.pay];g[k]=(g[k]||0)+e.amount});
+  const pd=sum(ok.filter(e=>e.type==='buy'&&e.pending),e=>e.amount);if(pd)L.splice(2,0,`　其中先付未記（待補單）：${fmt(pd)}`);
+  const g={};ok.filter(e=>e.type==='buy').forEach(e=>{const k=e.vendor+'｜'+(e.pending?'先付未記':PAY[e.pay]);g[k]=(g[k]||0)+e.amount});
   if(Object.keys(g).length){L.push('','－進貨明細－');Object.keys(g).forEach(k=>{const [v,p]=k.split('｜');L.push(`${v}　${p}　${fmt(g[k])}`)})}
   const st=ok.filter(e=>e.type==='settle');
   if(st.length){L.push('','－結帳付款－');st.forEach(e=>L.push(`${e.vendor}　${PAY[e.method]}　${fmt(e.amount)}（${e.by}）`))}
@@ -373,16 +376,17 @@ const peopleSeg=(name,sel,list)=>`<div class="seg wrap">${(list||S.config.people
 const photoBox=()=>`<label class="f">單據照片</label><div class="photo"><label class="btn">拍照<input type="file" accept="image/*" capture="environment" hidden data-chg="photo"></label><label class="btn">相簿<input type="file" accept="image/*" hidden data-chg="photo"></label><img id="thumb" hidden></div>`;
 function pickMe(){openSheet(`<h3>請選擇本機使用者</h3><p class="note">之後記帳將自動以此身分為經手人，可於「設定」變更。</p><div class="seg wrap">${meList().map(p=>`<label><input type="radio" name="me" value="${esc(p.name)}" data-chg="me" ${p.name===S.me?'checked':''}><span>${esc(p.name)}</span></label>`).join('')}</div>`,!S.me)}
 
-function openBuy(id){
-  const e=id?S.entries.get(id):null;F={kind:'buy',id,photo:null,payTouched:!!e};
+function openBuy(id,clear){
+  const e=id?S.entries.get(id):null;F={kind:'buy',id,photo:null,payTouched:!!e,clear:!!clear};
   const cnt={};live().forEach(x=>{if(x.type==='buy')cnt[x.vendorId]=(cnt[x.vendorId]||0)+1});
   const vs=[...S.vendors.values()].filter(v=>(!v.off&&(!DRV||v.type!=='transfer'))||(e&&e.vendorId===v.id)).sort((a,b)=>(cnt[b.id]||0)-(cnt[a.id]||0)||a.name.localeCompare(b.name,'zh-Hant'));
-  const pay=e?e.pay:'cash';
-  openSheet(head(e?'修改貨款記錄':'記一筆貨款')+`<form id="fm" data-form="buy">
+  const pay=e?(e.pending&&!clear?'prepaid':e.pay):'cash';
+  const payOpts=DRV?['cash','unpaid','prepaid']:['cash','unpaid','transfer'].concat(pay==='prepaid'?['prepaid']:[]);
+  openSheet(head(clear?'補單核銷':e?'修改貨款記錄':'記一筆貨款')+`<form id="fm" data-form="buy">
    <label class="f">廠商</label><div class="seg wrap">${vs.map(v=>`<label><input type="radio" name="vendor" value="${v.id}" data-type="${v.type}" data-chg="vsel" ${e&&e.vendorId===v.id?'checked':''}><span>${esc(v.name)}</span></label>`).join('')}${DRV?(vs.length?'':'<span class="note">尚無可選廠商，請老闆於老闆端「設定」新增。</span>'):'<button type="button" class="add" data-act="newv">＋ 新廠商</button>'}</div>
    <div id="newv" hidden><label class="f">新廠商名稱與付款類型</label><input type="text" name="nvname" placeholder="廠商名稱"><div class="seg" style="margin-top:8px">${Object.keys(VTYPE).filter(k=>!DRV||k!=='transfer').map((k,i)=>`<label><input type="radio" name="nvtype" value="${k}" data-chg="nvtype" ${i===0?'checked':''}><span>${VTYPE[k]}</span></label>`).join('')}</div></div>
    <label class="f">金額（元）</label><input type="text" inputmode="numeric" pattern="[0-9]*" name="amount" class="amt num" placeholder="0" value="${e?e.amount:''}" autocomplete="off">
-   <label class="f">付款方式</label><div class="seg">${['cash','unpaid','transfer'].filter(k=>!DRV||k!=='transfer').map(k=>`<label><input type="radio" name="pay" value="${k}" data-chg="paytouch" ${pay===k?'checked':''}><span>${k==='unpaid'?'記帳未付':PAY[k]}</span></label>`).join('')}</div>
+   <label class="f">付款方式</label><div class="seg">${payOpts.map(k=>`<label><input type="radio" name="pay" value="${k}" data-chg="paytouch" ${pay===k?'checked':''}><span>${k==='unpaid'?'記帳未付':k==='prepaid'?'先付未記':PAY[k]}</span></label>`).join('')}</div>
    ${DRV?`<input type="hidden" name="by" value="${esc(S.me)}">`:`<label class="f">經手人</label>${peopleSeg('by',e?e.by:S.me)}`}
    <label class="f">日期</label><input type="date" name="date" value="${e?e.date:S.date}">
    ${photoBox()}
@@ -421,12 +425,13 @@ function openDetail(id){
   if(e.vendor)rows+=`<dt>廠商</dt><dd>${esc(e.vendor)}</dd>`;
   if(e.person)rows+=`<dt>保管人</dt><dd>${esc(e.person)}</dd>`;
   rows+=`<dt>金額</dt><dd class="num">${fmt(e.amount)}</dd>`;
-  if(e.type==='buy')rows+=`<dt>付款方式</dt><dd>${PAY[e.pay]}${e.pay==='unpaid'?(e.open?'（未結）':'（已於 '+(e.settledDate||'')+' 結清）'):''}</dd>`;
+  if(e.type==='buy')rows+=`<dt>付款方式</dt><dd>${PAY[e.pay]}${e.pending?'（先付未記・待補單）':e.clearedDate?'（已於 '+e.clearedDate+' 補單）':''}${e.pay==='unpaid'?(e.open?'（未結）':'（已於 '+(e.settledDate||'')+' 結清）'):''}</dd>`;
   if(e.type==='settle'){rows+=`<dt>付款方式</dt><dd>${PAY[e.method]}</dd><dt>帳單合計</dt><dd class="num">${fmt(e.billTotal)}（${(e.billIds||[]).length} 張）</dd>`;if(e.billTotal!==e.amount)rows+=`<dt>折讓／尾差</dt><dd class="num">${fmt(e.billTotal-e.amount)}</dd>`}
   if(e.by)rows+=`<dt>${e.type.startsWith('float')?'登錄人':'經手人'}</dt><dd>${esc(e.by)}</dd>`;
   if(e.note)rows+=`<dt>備註</dt><dd>${esc(e.note)}</dd>`;
   const canEdit=own&&e.type==='buy'&&!e.void&&!e.settleId;
   openSheet(head('記錄明細')+`<dl>${rows}</dl>${e.photo?'<img class="pic" id="pic" alt="單據載入中…">':''}
+   ${e.pending&&!e.void&&!DRV?`<button class="btn primary big" style="margin:16px 0 0" data-act="clear" data-id="${id}">補單核銷</button>`:''}
    ${e.void||!own?'':`<div class="grid2" style="margin-top:16px">${canEdit?`<button class="btn" data-act="edit" data-id="${id}">修改</button>`:'<span></span>'}<button class="btn danger" data-act="void" data-id="${id}">作廢</button></div>`}
    <p class="note">${DRV?'司機端僅能修改或作廢本人當日登錄之貨款；其餘更正請洽老闆。':'為保留稽核軌跡，記錄不提供刪除，僅得作廢；作廢後不列入任何合計。'}</p>`);
   if(e.photo)Store.getPhoto(id).then(u=>{const i=$('#pic');if(i&&u)i.src=u;else if(i)i.alt='單據照片尚未同步'});
@@ -446,9 +451,11 @@ function saveBuy(form){
   if(!d.by){toast('請選擇經手人');return}
   const old=F.id?S.entries.get(F.id):null;
   const e=old?{...old}:{id:uid(),type:'buy',createdAt:Date.now(),void:false};
-  Object.assign(e,{date:d.date||today(),vendorId:vid,vendor:vname,amount,pay:d.pay,by:d.by,note:(d.note||'').trim(),open:d.pay==='unpaid',updatedAt:Date.now()});
+  const pending=d.pay==='prepaid',pay=pending?'cash':d.pay;
+  if(old&&old.pending&&!pending)Object.assign(e,{clearedBy:S.me,clearedDate:today()});
+  Object.assign(e,{date:d.date||today(),vendorId:vid,vendor:vname,amount,pay,pending,by:d.by,note:(d.note||'').trim(),open:pay==='unpaid',updatedAt:Date.now()});
   if(F.photo){e.photo=true;Store.savePhoto(e.id,F.photo)}
-  closeSheet();Store.saveEntries([e]);toast(`已記帳：${vname} ${fmt(amount)}（${PAY[e.pay]}）`);
+  const F0clear=F.clear;closeSheet();Store.saveEntries([e]);toast(F0clear?`已補單核銷：${vname} ${fmt(amount)}`:`已記帳：${vname} ${fmt(amount)}（${e.pending?'先付未記':PAY[e.pay]}）`);
 }
 function saveSettle(form){
   const d=fd(form),ids=[...form.querySelectorAll('input[name=bill]:checked')].map(i=>i.value);
@@ -485,10 +492,10 @@ async function exportMonth(){
   const kind=e=>({buy:'進貨',settle:'結帳付款',float_out:'備用金領用',float_back:'備用金繳回'}[e.type]);
   const src=(Store.mode==='local'||ym+'-01'>=windowStart())?all():(S.monthCache[ym]||[]);
   const rows=src.filter(e=>e.date.startsWith(ym)).sort((x,y)=>x.date===y.date?x.createdAt-y.createdAt:(x.date<y.date?-1:1));
-  const s1=[['日期','類別','廠商／對象','金額','付款方式','經手人','狀態','帳單合計','折讓尾差','單據照片','備註']].concat(rows.map(e=>[e.date,kind(e),e.vendor||e.person||'',e.amount,e.type==='buy'?PAY[e.pay]:e.type==='settle'?PAY[e.method]:'現金',e.by||'',e.void?'作廢':e.type==='buy'&&e.pay==='unpaid'?(e.open?'未結':'已結 '+(e.settledDate||'')):'',e.type==='settle'?e.billTotal:'',e.type==='settle'?e.billTotal-e.amount:'',e.photo?'有':'',e.note||'']));
+  const s1=[['日期','類別','廠商／對象','金額','付款方式','經手人','狀態','帳單合計','折讓尾差','單據照片','備註']].concat(rows.map(e=>[e.date,kind(e),e.vendor||e.person||'',e.amount,e.type==='buy'?PAY[e.pay]:e.type==='settle'?PAY[e.method]:'現金',e.by||'',e.void?'作廢':e.pending?'先付未記・待補單':e.type==='buy'&&e.pay==='unpaid'?(e.open?'未結':'已結 '+(e.settledDate||'')):'',e.type==='settle'?e.billTotal:'',e.type==='settle'?e.billTotal-e.amount:'',e.photo?'有':'',e.note||'']));
   const s2=[['廠商','進貨金額','本月付款','本月帳單未結']].concat(Object.values(a.vendors).sort((x,y)=>y.buy-x.buy).map(v=>[v.name,v.buy,v.paid,v.unpaid]),[['合計',a.buy,a.paidCash+a.paidTr,a.unpaid]]);
   const s3=[['日期','進貨金額','現金支出','匯款支出']].concat(Object.keys(a.days).sort().map(d=>[d,a.days[d].buy,a.days[d].cash,a.days[d].tr]),[['合計',a.buy,a.paidCash,a.paidTr]]);
-  const s4=[['項目','金額'],['本月進貨總額',a.buy],['　現金進貨',a.buyCash],['　記帳進貨',a.buyCredit],['　匯款進貨',a.buyTr],['本月付款總額',a.paidCash+a.paidTr],['　現金支出',a.paidCash],['　匯款支出',a.paidTr],['本月帳單尚未結',a.unpaid],['結帳折讓／尾差',a.discount]];
+  const s4=[['項目','金額'],['本月進貨總額',a.buy],['　現金進貨',a.buyCash],['　記帳進貨',a.buyCredit],['　匯款進貨',a.buyTr],['本月付款總額',a.paidCash+a.paidTr],['　現金支出',a.paidCash],['　匯款支出',a.paidTr],['本月帳單尚未結',a.unpaid],['先付未記尚待補單',a.pending],['結帳折讓／尾差',a.discount]];
   const name=`西螺貨款帳_${ym}`;
   try{
     if(!window.XLSX)await loadScript('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js');
@@ -507,7 +514,7 @@ const ACT={
   day:t=>{const n=+t.dataset.n;S.date=n?addDays(S.date,n):today();render()},
   buy:()=>openBuy(),close:()=>closeSheet(),who:()=>{if(DRV&&Store.mode==='local'&&S.ready)pickMe()},
   newv:()=>{const b=$('#newv');b.hidden=!b.hidden;if(!b.hidden){document.querySelectorAll('#fm input[name=vendor]').forEach(i=>i.checked=false);$('#fm [name=nvname]').focus();setPay($('#fm input[name=nvtype]:checked').value)}},
-  detail:t=>openDetail(t.dataset.id),edit:t=>openBuy(t.dataset.id),void:t=>voidEntry(t.dataset.id),
+  detail:t=>openDetail(t.dataset.id),edit:t=>openBuy(t.dataset.id),clear:t=>openBuy(t.dataset.id,true),void:t=>voidEntry(t.dataset.id),
   settle:t=>openSettle(t.dataset.id),
   float:t=>openFloat(t.dataset.kind,t.dataset.p),
   export:()=>exportMonth(),
