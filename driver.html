@@ -162,7 +162,7 @@ const PAY={cash:'現金',unpaid:'記帳',transfer:'匯款'};
 const S={tab:'home',me:localStorage.getItem('xl_me_'+ROLE)||'',date:today(),month:today().slice(0,7),
   entries:new Map(),vendors:new Map(),
   config:{people:[{name:'老闆',float:false},{name:'司機',float:true}]},
-  ready:false,authed:true,monthCache:{},users:new Map(),block:null,sub:'',gate:false};
+  ready:false,authed:true,monthCache:{},users:new Map(),block:null,sub:'',uid:'',gate:false};
 
 /* ===================== 資料層 ===================== */
 function LocalStore(){
@@ -218,22 +218,20 @@ function FireStore(){
     await auth.signInWithCustomToken((await r.json()).token);sessionStorage.removeItem('xl_relogin');
   }
   async function onUser(u){
-    S.sub=u.uid.replace('line:','');
-    const boss=!!(await u.getIdTokenResult()).claims.boss;
+    S.sub=u.uid.replace('line:','');S.uid=u.uid;
+    const owner=!!(await u.getIdTokenResult()).claims.boss;   // 驗證服務名單內的擁有者
     let lineName='';try{lineName=(liff.getDecodedIDToken()||{}).name||''}catch(e){}
-    const ref=col('xl_users').doc(u.uid);
-    if(boss){
-      const d=await ref.get();
-      if(!d.exists)await ref.set({uid:u.uid,lineName,name:lineName||'老闆',role:'boss',status:'active',at:Date.now()});
-      S.me=(d.exists&&d.data().name)||lineName||'老闆';listen();
-    }else if(!DRV){block('此 LINE 帳號沒有老闆端權限。')}
-    else{
-      const d=await ref.get();
-      if(!d.exists)await ref.set({uid:u.uid,lineName,name:'',role:'driver',status:'pending',at:Date.now()});
-      ref.onSnapshot(x=>{const v=x.data()||{};
-        if(v.status==='active'&&v.name){if(listening&&S.me!==v.name){location.reload();return}S.me=v.name;listen()}
-        else block(v.status==='off'?'此帳號已停用，請洽老闆。':'已送出使用申請，請通知老闆於老闆端「設定」核准。')},err);
+    const ref=col('xl_users').doc(u.uid),d=await ref.get();
+    if(owner){
+      if(!d.exists)await ref.set({uid:u.uid,lineName,name:lineName||'老闆',role:'boss',status:'active',owner:true,at:Date.now()});
+      S.me=(d.exists&&d.data().name)||lineName||'老闆';listen();return;
     }
+    // 其他帳號：建立待核准申請，由現有老闆核准（可設為司機或老闆）
+    if(!d.exists)await ref.set({uid:u.uid,lineName,name:'',role:'driver',status:'pending',want:DRV?'driver':'boss',at:Date.now()});
+    ref.onSnapshot(x=>{const v=x.data()||{},on=v.status==='active'&&!!v.name,isBoss=on&&v.role==='boss';
+      if(DRV?on:isBoss){if(listening&&S.me!==v.name){location.reload();return}S.me=v.name;listen()}
+      else if(listening){location.reload()}
+      else block(v.status==='off'?'此帳號已停用，請洽老闆。':DRV?'已送出使用申請，請通知老闆於老闆端「設定」核准。':(on?'此帳號目前是司機身分，沒有老闆端權限。如需使用老闆端，請現有老闆在「設定 → LINE 帳號權限」把身分改為老闆。':'已送出老闆端使用申請，請現有老闆在老闆端「設定 → LINE 帳號權限」選擇人員、身分設為「老闆」後核准。'))},err);
   }
   return{mode:'cloud',
     async init(){
@@ -410,7 +408,12 @@ function vSet(){
 
 function usersCard(){
   const ord={pending:0,active:1,off:2},us=[...S.users.values()].sort((a,b)=>(ord[a.status]??3)-(ord[b.status]??3));
-  return `<div class="card"><h2>LINE 帳號權限</h2>${us.length?us.map(u=>`<div class="set"><b>${esc(u.lineName||'（未提供名稱）')} ${u.role==='boss'?'<span class="tag settle">老闆</span>':u.status==='pending'?'<span class="tag unpaid">待核准</span>':u.status==='off'?'<span class="tag void">停用</span>':'<span class="tag cash">司機</span>'}</b><select data-chg="uname" data-id="${esc(u.uid)}"><option value="">對應人員</option>${S.config.people.map(p=>`<option ${p.name===u.name?'selected':''}>${esc(p.name)}</option>`).join('')}</select>${u.role==='boss'?'':`<button class="btn sm ${u.status==='active'?'danger':'dark'}" data-act="utoggle" data-id="${esc(u.uid)}">${u.status==='active'?'停用':'核准'}</button>`}</div>`).join(''):'<div class="empty">尚無申請</div>'}<p class="note">司機以 LINE 開啟司機端後會出現在此；選擇對應人員並按「核准」後即可使用。</p></div>`;
+  const tag=u=>u.status==='pending'?`<span class="tag unpaid">待核准${u.want==='boss'?'・申請老闆端':''}</span>`:u.status==='off'?'<span class="tag void">停用</span>':u.role==='boss'?'<span class="tag settle">老闆</span>':'<span class="tag cash">司機</span>';
+  return `<div class="card"><h2>LINE 帳號權限</h2>${us.length?us.map(u=>{const self=u.uid===S.uid,fixed=self||u.owner;
+    return `<div style="padding:10px 0;border-bottom:1px solid var(--line)"><div style="font-weight:700;margin-bottom:6px">${esc(u.lineName||'（未提供名稱）')} ${tag(u)}${self?'<span class="tag">本人</span>':''}</div>
+     <div class="set" style="padding:0;border:0"><select data-chg="uname" data-id="${esc(u.uid)}" style="flex:1"><option value="">對應人員</option>${S.config.people.map(p=>`<option ${p.name===u.name?'selected':''}>${esc(p.name)}</option>`).join('')}</select>
+     ${fixed?'':`<select data-chg="urole" data-id="${esc(u.uid)}"><option value="driver" ${u.role!=='boss'?'selected':''}>司機</option><option value="boss" ${u.role==='boss'?'selected':''}>老闆</option></select><button class="btn sm ${u.status==='active'?'danger':'dark'}" data-act="utoggle" data-id="${esc(u.uid)}">${u.status==='active'?'停用':'核准'}</button>`}</div></div>`}).join(''):'<div class="empty">尚無申請</div>'}
+   <p class="note" style="margin-top:10px">對方用 LINE 開啟司機端或老闆端後會出現在此。選擇對應人員與身分（司機／老闆）後按「核准」即可使用；設為老闆者可看到全部帳務並管理設定。</p></div>`;
 }
 function dailyText(){
   const dt=S.date,ok=live().filter(e=>e.date===dt),L=[`【西螺日結】${dt}（${wk(dt)}）`,
@@ -698,6 +701,7 @@ const CHG={
   month:t=>{if(t.value){S.month=t.value;render()}},
   me:t=>{S.me=t.value;localStorage.setItem('xl_me_'+ROLE,S.me);if(sheetOpen())closeSheet();render();toast('本機使用者：'+S.me)},
   uname:t=>{Store.saveUser({uid:t.dataset.id,name:t.value})},
+  urole:t=>{const u=S.users.get(t.dataset.id);if(t.value==='boss'&&!confirm(`確定將「${(u&&u.lineName)||''}」設為老闆？老闆可看到全部帳務並管理人員、廠商與權限。`)){t.value='driver';return}Store.saveUser({uid:t.dataset.id,role:t.value})},
   vsel:t=>{$('#newv').hidden=true;const u=$('#unkTip');if(u)u.hidden=t.value!==UNKNOWN;setPay(t.dataset.type)},
   nvtype:t=>setPay(t.value),
   offw:t=>{const i=+t.dataset.i,w=offW().filter(x=>x!==i);if(t.checked)w.push(i);Store.saveConfig({...S.config,offWeekdays:w.sort()})},

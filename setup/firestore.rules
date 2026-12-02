@@ -2,12 +2,15 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{db}/documents {
     function signedIn() { return request.auth != null; }
-    function boss() { return signedIn() && request.auth.token.boss == true; }
     function me() { return get(/databases/$(db)/documents/xl_users/$(request.auth.uid)).data; }
+    function hasDoc() { return exists(/databases/$(db)/documents/xl_users/$(request.auth.uid)); }
+    // 老闆：驗證服務名單內的擁有者，或經現有老闆核准並設為老闆的帳號
+    function boss() {
+      return signedIn() && (request.auth.token.boss == true
+        || (hasDoc() && me().role == 'boss' && me().status == 'active'));
+    }
     function active() {
-      return boss() || (signedIn()
-        && exists(/databases/$(db)/documents/xl_users/$(request.auth.uid))
-        && me().status == 'active' && me().name != '');
+      return boss() || (signedIn() && hasDoc() && me().status == 'active' && me().name != '');
     }
 
     // LINE 帳號權限：本人僅能建立「待核准」申請，核准與停用限老闆
