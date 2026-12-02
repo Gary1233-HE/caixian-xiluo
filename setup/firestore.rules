@@ -22,14 +22,16 @@ service cloud.firestore {
     match /xl_entries/{id} {
       allow read, write: if boss();
       allow read: if active() && (resource.data.by == me().name || resource.data.get('person', '') == me().name);
-      allow create: if active() && request.resource.data.type == 'buy' && request.resource.data.by == me().name;
+      allow create: if active() && request.resource.data.type == 'buy' && request.resource.data.by == me().name
+        && request.resource.data.pay in ['cash', 'unpaid'];
       allow update: if active() && resource.data.type == 'buy' && resource.data.by == me().name
-        && request.resource.data.type == 'buy' && request.resource.data.by == me().name;
+        && request.resource.data.type == 'buy' && request.resource.data.by == me().name
+        && request.resource.data.pay in ['cash', 'unpaid'];
     }
 
     match /xl_vendors/{id} {
-      allow read, create: if active();
-      allow update, delete: if boss();
+      allow read: if active();
+      allow write: if boss();
     }
     match /xl_meta/{id} {
       allow read: if active();

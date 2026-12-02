@@ -293,7 +293,7 @@ function entryRow(e){
 function vHome(){
   const L=all().filter(e=>e.date===S.date&&(!DRV||mine(e))).sort((a,b)=>b.createdAt-a.createdAt),ok=L.filter(e=>!e.void);
   const cash=sum(ok.filter(isCashOut),e=>e.amount),tr=sum(ok.filter(isTrOut),e=>e.amount),un=sum(ok.filter(e=>e.type==='buy'&&e.pay==='unpaid'),e=>e.amount);
-  return dateNav()+`<div class="kpis"><div class="kpi cash"><span>現金支出</span><b class="num">${fmt(cash)}</b></div><div class="kpi unpaid"><span>記帳未付</span><b class="num">${fmt(un)}</b></div><div class="kpi tr"><span>匯款支出</span><b class="num">${fmt(tr)}</b></div></div>
+  return dateNav()+`<div class="kpis" ${DRV?'style="grid-template-columns:1fr 1fr"':''}><div class="kpi cash"><span>現金支出</span><b class="num">${fmt(cash)}</b></div><div class="kpi unpaid"><span>記帳未付</span><b class="num">${fmt(un)}</b></div>${DRV?'':`<div class="kpi tr"><span>匯款支出</span><b class="num">${fmt(tr)}</b></div>`}</div>
   <button class="btn primary big" data-act="buy">＋ 記一筆貨款</button>${DRV?'':'<button class="btn big" data-act="daily">傳送日結到 LINE</button>'}
   <div class="card"><h2>當日明細（${L.length} 筆）</h2>${L.length?L.map(entryRow).join(''):'<div class="empty">本日尚無記錄</div>'}</div>`;
 }
@@ -376,13 +376,13 @@ function pickMe(){openSheet(`<h3>請選擇本機使用者</h3><p class="note">�
 function openBuy(id){
   const e=id?S.entries.get(id):null;F={kind:'buy',id,photo:null,payTouched:!!e};
   const cnt={};live().forEach(x=>{if(x.type==='buy')cnt[x.vendorId]=(cnt[x.vendorId]||0)+1});
-  const vs=[...S.vendors.values()].filter(v=>!v.off||(e&&e.vendorId===v.id)).sort((a,b)=>(cnt[b.id]||0)-(cnt[a.id]||0)||a.name.localeCompare(b.name,'zh-Hant'));
+  const vs=[...S.vendors.values()].filter(v=>(!v.off&&(!DRV||v.type!=='transfer'))||(e&&e.vendorId===v.id)).sort((a,b)=>(cnt[b.id]||0)-(cnt[a.id]||0)||a.name.localeCompare(b.name,'zh-Hant'));
   const pay=e?e.pay:'cash';
   openSheet(head(e?'修改貨款記錄':'記一筆貨款')+`<form id="fm" data-form="buy">
-   <label class="f">廠商</label><div class="seg wrap">${vs.map(v=>`<label><input type="radio" name="vendor" value="${v.id}" data-type="${v.type}" data-chg="vsel" ${e&&e.vendorId===v.id?'checked':''}><span>${esc(v.name)}</span></label>`).join('')}<button type="button" class="add" data-act="newv">＋ 新廠商</button></div>
+   <label class="f">廠商</label><div class="seg wrap">${vs.map(v=>`<label><input type="radio" name="vendor" value="${v.id}" data-type="${v.type}" data-chg="vsel" ${e&&e.vendorId===v.id?'checked':''}><span>${esc(v.name)}</span></label>`).join('')}${DRV?(vs.length?'':'<span class="note">尚無可選廠商，請老闆於老闆端「設定」新增。</span>'):'<button type="button" class="add" data-act="newv">＋ 新廠商</button>'}</div>
    <div id="newv" hidden><label class="f">新廠商名稱與付款類型</label><input type="text" name="nvname" placeholder="廠商名稱"><div class="seg" style="margin-top:8px">${Object.keys(VTYPE).filter(k=>!DRV||k!=='transfer').map((k,i)=>`<label><input type="radio" name="nvtype" value="${k}" data-chg="nvtype" ${i===0?'checked':''}><span>${VTYPE[k]}</span></label>`).join('')}</div></div>
    <label class="f">金額（元）</label><input type="text" inputmode="numeric" pattern="[0-9]*" name="amount" class="amt num" placeholder="0" value="${e?e.amount:''}" autocomplete="off">
-   <label class="f">付款方式</label><div class="seg">${['cash','unpaid','transfer'].filter(k=>!DRV||k!=='transfer'||pay===k).map(k=>`<label><input type="radio" name="pay" value="${k}" data-chg="paytouch" ${pay===k?'checked':''}><span>${k==='unpaid'?'記帳未付':PAY[k]}</span></label>`).join('')}</div>
+   <label class="f">付款方式</label><div class="seg">${['cash','unpaid','transfer'].filter(k=>!DRV||k!=='transfer').map(k=>`<label><input type="radio" name="pay" value="${k}" data-chg="paytouch" ${pay===k?'checked':''}><span>${k==='unpaid'?'記帳未付':PAY[k]}</span></label>`).join('')}</div>
    ${DRV?`<input type="hidden" name="by" value="${esc(S.me)}">`:`<label class="f">經手人</label>${peopleSeg('by',e?e.by:S.me)}`}
    <label class="f">日期</label><input type="date" name="date" value="${e?e.date:S.date}">
    ${photoBox()}
