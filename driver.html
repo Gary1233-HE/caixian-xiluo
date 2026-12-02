@@ -263,7 +263,8 @@ function monthAgg(list,ym){
 }
 
 /* ===================== 畫面 ===================== */
-const TABS=DRV?[['home','✎','記帳'],['float','＄','我的備用金']]:[['home','✎','記帳'],['pay','☰','應付'],['float','＄','備用金'],['rep','▤','報表'],['set','⚙','設定']];
+const DRV_FLOAT=false;   // 司機端「我的備用金」暫時隱藏；改為 true 即恢復
+const TABS=DRV?[['home','✎','記帳']].concat(DRV_FLOAT?[['float','＄','我的備用金']]:[]):[['home','✎','記帳'],['pay','☰','應付'],['float','＄','備用金'],['rep','▤','報表'],['set','⚙','設定']];
 const mine=e=>e.by===S.me||e.person===S.me;
 const meList=()=>DRV&&holders().length?holders():S.config.people;
 document.title=(DRV?'西螺記帳・司機端':'西螺記帳・老闆端')+'｜採鮮農產行';
@@ -271,6 +272,7 @@ function render(){
   $('#ttl').innerHTML=`西螺記帳<small>採鮮農產行・${DRV?'司機端':'老闆端'}</small>`;
   if(!TABS.some(t=>t[0]===S.tab))S.tab='home';
   $('#who').innerHTML=(S.me?`<b>${esc(S.me)}</b>`:'未設定')+(Store.mode==='local'?' · 本機':'');
+  $('#nav').style.display=TABS.length<2?'none':'';
   $('#nav').innerHTML=TABS.map(t=>`<button data-act="tab" data-tab="${t[0]}" class="${S.tab===t[0]?'on':''}"><i>${t[1]}</i>${t[2]}</button>`).join('');
   const m=$('#main');
   if(!S.ready){m.innerHTML='<div class="empty">載入中…</div>';return}
@@ -293,7 +295,7 @@ function entryRow(e){
   return `<div class="row ${e.void?'void':''}" data-act="detail" data-id="${e.id}"><div class="l"><b>${esc(title)}</b><small>${tag}${sub.join(' · ')}</small></div><div class="r num">${fmt(e.amount)}</div></div>`;
 }
 function vHome(){
-  const L=all().filter(e=>e.date===(DRV?today():S.date)&&(!DRV||mine(e))).sort((a,b)=>b.createdAt-a.createdAt),ok=L.filter(e=>!e.void);
+  const L=all().filter(e=>e.date===(DRV?today():S.date)&&(!DRV||(mine(e)&&(DRV_FLOAT||e.type==='buy')))).sort((a,b)=>b.createdAt-a.createdAt),ok=L.filter(e=>!e.void);
   const cash=sum(ok.filter(isCashOut),e=>e.amount),tr=sum(ok.filter(isTrOut),e=>e.amount),un=sum(ok.filter(e=>e.type==='buy'&&e.pay==='unpaid'),e=>e.amount);
   return (DRV?'':dateNav()+`<div class="kpis"><div class="kpi cash"><span>現金支出</span><b class="num">${fmt(cash)}</b></div><div class="kpi unpaid"><span>記帳未付</span><b class="num">${fmt(un)}</b></div>${DRV?`<div class="kpi tr"><span>其中先付未記</span><b class="num">${fmt(sum(ok.filter(e=>e.pending),e=>e.amount))}</b></div>`:`<div class="kpi tr"><span>匯款支出</span><b class="num">${fmt(tr)}</b></div>`}</div>`)+`<button class="btn primary big" data-act="buy">＋ 記一筆貨款</button>${DRV?'':'<button class="btn big" data-act="daily">傳送日結到 LINE</button>'}
   <div class="card"><h2>${DRV?'今日明細':'當日明細'}（${L.length} 筆）</h2>${L.length?L.map(entryRow).join(''):'<div class="empty">本日尚無記錄</div>'}</div>`;
