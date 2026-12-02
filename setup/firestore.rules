@@ -1,0 +1,44 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signedIn() { return request.auth != null; }
+    function boss() { return signedIn() && request.auth.token.boss == true; }
+    function me() { return get(/databases/$(db)/documents/xl_users/$(request.auth.uid)).data; }
+    function active() {
+      return boss() || (signedIn()
+        && exists(/databases/$(db)/documents/xl_users/$(request.auth.uid))
+        && me().status == 'active' && me().name != '');
+    }
+
+    // LINE 帳號權限：本人僅能建立「待核准」申請，核准與停用限老闆
+    match /xl_users/{uid} {
+      allow read: if boss() || (signedIn() && request.auth.uid == uid);
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.status == 'pending' && request.resource.data.role == 'driver';
+      allow write: if boss();
+    }
+
+    // 帳務記錄：老闆全權；司機僅能讀取本人經手／本人備用金，僅能新增與修改本人之貨款
+    match /xl_entries/{id} {
+      allow read, write: if boss();
+      allow read: if active() && (resource.data.by == me().name || resource.data.get('person', '') == me().name);
+      allow create: if active() && request.resource.data.type == 'buy' && request.resource.data.by == me().name;
+      allow update: if active() && resource.data.type == 'buy' && resource.data.by == me().name
+        && request.resource.data.type == 'buy' && request.resource.data.by == me().name;
+    }
+
+    match /xl_vendors/{id} {
+      allow read, create: if active();
+      allow update, delete: if boss();
+    }
+    match /xl_meta/{id} {
+      allow read: if active();
+      allow write: if boss();
+    }
+    match /xl_photos/{id} {
+      allow read, write: if boss();
+      allow read: if active() && resource.data.by == me().name;
+      allow create, update: if active() && request.resource.data.by == me().name;
+    }
+  }
+}
