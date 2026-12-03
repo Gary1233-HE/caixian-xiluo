@@ -263,6 +263,8 @@ const books=()=>(S.config.books&&S.config.books.length?S.config.books:DEFAULT_BO
 const bookOf=x=>x.book||'main';
 const curBook=()=>DRV?'main':(books().some(b=>b.id===S.book)?S.book:books()[0].id);   // 司機端固定記在第一本（蔬菜帳）
 const bookName=()=>(books().find(b=>b.id===curBook())||{}).name||'';
+const fixedCat=()=>{const b=books().find(x=>x.id===curBook())||{};return b.fixedCat!==undefined?b.fixedCat:(b.id==='mush'?'菇類':'')};   // 該帳本固定的菜類（空字串＝不固定）
+const bfc=b=>b.fixedCat!==undefined?b.fixedCat:(b.id==='mush'?'菇類':'');
 const inBook=x=>bookOf(x)===curBook();
 const allBooks=()=>[...S.entries.values()];
 const all=()=>allBooks().filter(inBook);
@@ -408,7 +410,7 @@ function vSet(){
   <div class="card"><h2>${esc(bookName())}・廠商（${vs.length} 家）</h2>${vs.length?vs.map(v=>`<div class="set" style="${v.off?'opacity:.5':''}"><b>${esc(v.name)}</b>${books().length>1?`<select data-chg="vbook" data-id="${v.id}">${books().map(b=>`<option value="${esc(b.id)}" ${bookOf(v)===b.id?'selected':''}>${esc(b.name)}</option>`).join('')}</select>`:''}<select data-chg="vtype" data-id="${v.id}">${Object.keys(VTYPE).map(k=>`<option value="${k}" ${v.type===k?'selected':''}>${VTYPE[k]}</option>`).join('')}</select><button class="btn sm" data-act="voff" data-id="${v.id}">${v.off?'啟用':'停用'}</button></div>`).join(''):'<div class="empty">尚無廠商，可於此新增或記帳時直接建立</div>'}
    <div class="addline"><input type="text" id="vname" placeholder="新增廠商名稱"><select id="vtype" style="width:auto">${Object.keys(VTYPE).map(k=>`<option value="${k}">${VTYPE[k]}</option>`).join('')}</select><button class="btn dark" data-act="vadd">新增</button></div>
    <p class="note">付款類型決定記帳時的預設付款方式：日結現金→現金、週帳→記帳未付、匯款→匯款。</p></div>
-  <div class="card"><h2>帳本</h2>${books().map((b,i)=>`<div class="set"><b>${esc(b.name)}</b><button class="btn sm" data-act="brename" data-i="${i}">改名</button></div>`).join('')}
+  <div class="card"><h2>帳本</h2>${books().map((b,i)=>`<div class="set"><b>${esc(b.name)}</b><select data-chg="bcat" data-i="${i}"><option value="">菜類不固定</option>${[...new Set([...cats(),...(bfc(b)?[bfc(b)]:[])])].map(c=>`<option ${bfc(b)===c?'selected':''} value="${esc(c)}">固定：${esc(c)}</option>`).join('')}</select><button class="btn sm" data-act="brename" data-i="${i}">改名</button></div>`).join('')}
    <div class="addline"><input type="text" id="bname" placeholder="新增帳本名稱"><button class="btn dark" data-act="badd">新增</button></div><p class="note">各帳本的記錄、廠商、應付、備用金與報表各自獨立；老闆可在畫面最上方切換。司機端固定記在「${esc(books()[0].name)}」。</p></div>
   <div class="card"><h2>休市日（填貨款期間時自動排除）</h2><div class="seg wrap">${'日一二三四五六'.split('').map((w,i)=>`<label><input type="checkbox" data-chg="offw" data-i="${i}" ${offW().includes(i)?'checked':''}><span>週${w}</span></label>`).join('')}</div>
    <div class="seg wrap" style="margin-top:10px">${offD().map((d,i)=>`<span class="btn sm" data-act="odel" data-i="${i}">${d}（${wk(d)}） ✕</span>`).join('')}</div>
@@ -467,7 +469,7 @@ function openBuy(id,clear){
    <div id="newv" hidden><label class="f">新廠商名稱與付款類型</label><input type="text" name="nvname" placeholder="廠商名稱"><div class="seg" style="margin-top:8px">${Object.keys(VTYPE).filter(k=>!DRV||k!=='transfer').map((k,i)=>`<label><input type="radio" name="nvtype" value="${k}" data-chg="nvtype" ${i===0?'checked':''}><span>${VTYPE[k]}</span></label>`).join('')}</div></div>
    <label class="f">金額（元）</label><input type="text" inputmode="numeric" pattern="[0-9]*" name="amount" class="amt num" placeholder="0" value="${e?e.amount:''}" autocomplete="off">
    <label class="f">付款方式</label><div class="seg">${payOpts.map(k=>`<label><input type="radio" name="pay" value="${k}" data-chg="paytouch" ${pay===k?'checked':''}><span>${k==='unpaid'?'記帳未付':k==='prepaid'?'先付未記':PAY[k]}</span></label>`).join('')}</div>
-   <label class="f">菜類（可複選；記帳未付必選）</label><div class="seg wrap">${[...new Set([...cats(),...((e&&e.cats)||[])])].map(c=>`<label><input type="checkbox" name="cats" value="${esc(c)}" ${e&&(e.cats||[]).includes(c)?'checked':''}><span>${esc(c)}</span></label>`).join('')}</div>
+   ${fixedCat()?`<p class="note" style="margin:12px 0 0">菜類：${esc(fixedCat())}（此帳本固定）</p>`:`<label class="f">菜類（可複選；記帳未付必選）</label><div class="seg wrap">${[...new Set([...cats(),...((e&&e.cats)||[])])].map(c=>`<label><input type="checkbox" name="cats" value="${esc(c)}" ${e&&(e.cats||[]).includes(c)?'checked':''}><span>${esc(c)}</span></label>`).join('')}</div>`}
    ${DRV?`<input type="hidden" name="by" value="${esc(S.me)}">`:`<label class="f">經手人</label>${peopleSeg('by',e?e.by:S.me)}`}
    <label class="f">日期</label><input type="date" name="date" data-chg="pdate" value="${e?e.date:DRV?today():S.date}">
    <div id="gdBox" ${pay==='unpaid'?'hidden':''}><label class="f">貨款期間（這筆是付哪段期間的貨；付當天的貨不用改）</label>
@@ -545,7 +547,7 @@ function saveBuy(form){
   const e=old?{...old}:{id:uid(),type:'buy',createdAt:Date.now(),void:false,book:curBook()};
   const pending=d.pay==='prepaid',pay=pending?'cash':d.pay,items=(d.items||'').trim();
   if(pending&&!items&&!F.photo&&!(old&&old.photo)){toast('先付未記請輸入品項或拍照品項');return}
-  const ecats=[...form.querySelectorAll('input[name=cats]:checked')].map(i=>i.value),vendorPending=vid===UNKNOWN;
+  const ecats=fixedCat()?[fixedCat()]:[...form.querySelectorAll('input[name=cats]:checked')].map(i=>i.value),vendorPending=vid===UNKNOWN;
   if(pay==='unpaid'&&!ecats.length){toast('記帳未付請選擇菜類');return}
   const gds=currentGds();
   if(pay!=='unpaid'&&!gds.length){toast('請至少保留一天貨款日');return}
@@ -730,6 +732,7 @@ const CHG={
   billsum:()=>{const tot=sum([...document.querySelectorAll('#fm input[name=bill]:checked')],i=>+i.dataset.amt);$('#btot').textContent=fmt(tot);if(!F.amtTouched)$('#fm [name=amount]').value=tot},
   photo:async t=>{const f=t.files[0];if(!f)return;try{F.photo=await compress(f);const i=$('#thumb');i.src=F.photo;i.hidden=false}catch(e){toast('照片讀取失敗')}},
   pfloat:t=>{const people=S.config.people.map((p,i)=>i===+t.dataset.i?{...p,float:t.checked}:p);Store.saveConfig({...S.config,people})},
+  bcat:t=>{Store.saveConfig({...S.config,books:books().map((x,i)=>i===+t.dataset.i?{...x,fixedCat:t.value}:x)})},
   vbook:t=>{const v=S.vendors.get(t.dataset.id);Store.saveVendor({...v,book:t.value});toast('已移至其他帳本（既有記錄不會跟著移動）')},
   vtype:t=>{const v=S.vendors.get(t.dataset.id);Store.saveVendor({...v,type:t.value})},
   restore:async t=>{const f=t.files[0];if(!f)return;try{const o=JSON.parse(await f.text());if(!Array.isArray(o.entries))throw 0;if(!confirm(`匯入 ${o.entries.length} 筆記錄、${(o.vendors||[]).length} 家廠商？相同編號之資料將被覆蓋。`))return;(o.vendors||[]).forEach(v=>Store.saveVendor(v));if(o.config)Store.saveConfig(o.config);Store.saveEntries(o.entries);toast('匯入完成')}catch(e){toast('備份檔格式不正確')}}
