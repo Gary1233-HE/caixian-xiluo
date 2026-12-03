@@ -30,6 +30,13 @@ service cloud.firestore {
       allow update: if active() && resource.data.type == 'buy' && resource.data.by == me().name
         && request.resource.data.type == 'buy' && request.resource.data.by == me().name
         && request.resource.data.pay in ['cash', 'unpaid'];
+      // 司機可登錄與更正本人的帶出現金／收工繳回
+      allow create: if active() && request.resource.data.type in ['float_out', 'float_back']
+        && request.resource.data.person == me().name && request.resource.data.by == me().name;
+      allow update: if active() && resource.data.type in ['float_out', 'float_back']
+        && resource.data.person == me().name && resource.data.by == me().name
+        && request.resource.data.type == resource.data.type
+        && request.resource.data.person == me().name && request.resource.data.by == me().name;
     }
 
     match /xl_vendors/{id} {
