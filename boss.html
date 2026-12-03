@@ -162,7 +162,7 @@ const PAY={cash:'現金',unpaid:'記帳',transfer:'匯款'};
 const S={tab:'home',me:localStorage.getItem('xl_me_'+ROLE)||'',date:today(),month:today().slice(0,7),
   entries:new Map(),vendors:new Map(),
   config:{people:[{name:'老闆',float:false},{name:'司機',float:true}]},
-  ready:false,authed:true,monthCache:{},users:new Map(),block:null,sub:'',uid:'',gate:false};
+  ready:false,authed:true,monthCache:{},users:new Map(),block:null,sub:'',uid:'',gate:false,book:localStorage.getItem('xl_book')||''};
 
 /* ===================== 資料層 ===================== */
 function LocalStore(){
@@ -224,11 +224,12 @@ function FireStore(){
     const ref=col('xl_users').doc(u.uid),d=await ref.get();
     if(owner){
       if(!d.exists)await ref.set({uid:u.uid,lineName,name:lineName||'老闆',role:'boss',status:'active',owner:true,at:Date.now()});
-      S.me=(d.exists&&d.data().name)||lineName||'老闆';listen();return;
+      S.me=(d.exists&&d.data().name)||lineName||'老闆';if(!localStorage.getItem('xl_book')&&d.exists&&d.data().book)S.book=d.data().book;listen();return;
     }
     // 其他帳號：建立待核准申請，由現有老闆核准（可設為司機或老闆）
     if(!d.exists)await ref.set({uid:u.uid,lineName,name:'',role:'driver',status:'pending',want:DRV?'driver':'boss',at:Date.now()});
     ref.onSnapshot(x=>{const v=x.data()||{},on=v.status==='active'&&!!v.name,isBoss=on&&v.role==='boss';
+      if(!localStorage.getItem('xl_book')&&v.book)S.book=v.book;
       if(DRV?on:isBoss){if(listening&&S.me!==v.name){location.reload();return}S.me=v.name;listen()}
       else if(listening){location.reload()}
       else block(v.status==='off'?'此帳號已停用，請洽老闆。':DRV?'已送出使用申請，請通知老闆於老闆端「設定」核准。':(on?'此帳號目前是司機身分，沒有老闆端權限。如需使用老闆端，請現有老闆在「設定 → LINE 帳號權限」把身分改為老闆。':'已送出老闆端使用申請，請現有老闆在老闆端「設定 → LINE 帳號權限」選擇人員、身分設為「老闆」後核准。'))},err);
@@ -257,7 +258,15 @@ function FireStore(){
 const Store=(FIREBASE_CONFIG&&LIFF_ID&&AUTH_ENDPOINT)?FireStore():LocalStore();   // 三項設定齊備才啟用雲端
 
 /* ===================== 帳務計算 ===================== */
-const all=()=>[...S.entries.values()];
+const DEFAULT_BOOKS=[{id:'main',name:'蔬菜帳'},{id:'mush',name:'菇類帳'}];
+const books=()=>(S.config.books&&S.config.books.length?S.config.books:DEFAULT_BOOKS);
+const bookOf=x=>x.book||'main';
+const curBook=()=>DRV?'main':(books().some(b=>b.id===S.book)?S.book:books()[0].id);   // 司機端固定記在第一本（蔬菜帳）
+const bookName=()=>(books().find(b=>b.id===curBook())||{}).name||'';
+const inBook=x=>bookOf(x)===curBook();
+const allBooks=()=>[...S.entries.values()];
+const all=()=>allBooks().filter(inBook);
+const vendorsIn=()=>[...S.vendors.values()].filter(inBook);
 const live=()=>all().filter(e=>!e.void);
 const isCashOut=e=>(e.type==='buy'&&e.pay==='cash')||(e.type==='settle'&&e.method==='cash');
 const isTrOut=e=>(e.type==='buy'&&e.pay==='transfer')||(e.type==='settle'&&e.method==='transfer');
@@ -315,7 +324,7 @@ const mine=e=>e.by===S.me||e.person===S.me;
 const meList=()=>DRV&&holders().length?holders():S.config.people;
 document.title=(DRV?'西螺記帳・司機端':'西螺記帳・老闆端')+'｜採鮮農產行';
 function render(){
-  $('#ttl').innerHTML=`西螺記帳<small>採鮮農產行・${DRV?'司機端':'老闆端'}</small>`;
+  $('#ttl').innerHTML=`西螺記帳<small>採鮮農產行・${DRV?'司機端':'老闆端'}${!DRV&&books().length>1?'・'+esc(bookName()):''}</small>`;
   if(!TABS.some(t=>t[0]===S.tab))S.tab='home';
   $('#who').innerHTML=(S.me?`<b>${esc(S.me)}</b>`:'未設定')+(Store.mode==='local'?' · 本機':'');
   $('#nav').style.display=TABS.length<2?'none':'';
@@ -324,7 +333,8 @@ function render(){
   if(!S.ready){m.innerHTML='<div class="empty">載入中…</div>';return}
   if(S.gate){m.innerHTML=`<div class="card"><h2>${DRV?'司機端':'老闆端'}・請先登入</h2><a class="btn primary big" style="text-decoration:none;margin-top:6px" href="https://liff.line.me/${LIFF_ID}" target="_blank" rel="noopener">用 LINE 開啟（建議）</a><p class="note" style="margin:0 0 14px">手機請按此鈕，會直接在 LINE 裡開啟，不需輸入帳號密碼。</p><button class="btn big" data-act="weblogin">在此瀏覽器登入</button><p class="note" style="margin:0">電腦使用請按此鈕，以 LINE 帳號或行動條碼登入。</p></div>`;return}
   if(S.block){m.innerHTML=`<div class="card"><h2>${DRV?'司機端':'老闆端'}</h2><p>${esc(S.block)}</p><p class="note">LINE 識別碼：<span class="num" style="user-select:all">${esc(S.sub)}</span></p></div>`;return}
-  m.innerHTML=({home:vHome,pay:vPay,float:vFloat,rep:vRep,set:vSet})[S.tab]();
+  const sw=(!DRV&&books().length>1)?`<div class="seg" style="margin-bottom:12px">${books().map(b=>`<label><input type="radio" name="bk" value="${esc(b.id)}" data-chg="book" ${b.id===curBook()?'checked':''}><span>${esc(b.name)}</span></label>`).join('')}</div>`:'';
+  m.innerHTML=sw+({home:vHome,pay:vPay,float:vFloat,rep:vRep,set:vSet})[S.tab]();
   if(S.tab==='rep')loadRep();
   if(Store.mode==='local'&&!S.me&&!sheetOpen())pickMe();
 }
@@ -376,7 +386,7 @@ function vRep(){return `<div class="card"><h2>報表月份</h2><input type="mont
 async function loadRep(){
   const ym=S.month;let list;
   if(Store.mode==='local'||ym+'-01'>=windowStart())list=all();
-  else{if(!S.monthCache[ym]){try{S.monthCache[ym]=await Store.fetchMonth(ym)}catch(e){toast('讀取失敗');return}}list=S.monthCache[ym]}
+  else{if(!S.monthCache[ym]){try{S.monthCache[ym]=await Store.fetchMonth(ym)}catch(e){toast('讀取失敗');return}}list=S.monthCache[ym].filter(inBook)}
   if(S.tab!=='rep'||S.month!==ym)return;
   const a=monthAgg(list,ym);S.rep=a;
   const vs=Object.values(a.vendors).sort((x,y)=>y.buy-x.buy),ds=Object.keys(a.days).sort();
@@ -390,14 +400,16 @@ async function loadRep(){
   <button class="btn dark big" data-act="export">匯出 Excel（${ym}）</button>`;
 }
 function vSet(){
-  const vs=[...S.vendors.values()].sort((a,b)=>(a.off?1:0)-(b.off?1:0)||a.name.localeCompare(b.name,'zh-Hant'));
+  const vs=vendorsIn().sort((a,b)=>(a.off?1:0)-(b.off?1:0)||a.name.localeCompare(b.name,'zh-Hant'));
   return (Store.mode==='local'?'<div class="warn">目前為<b>本機模式</b>：資料僅儲存於這支手機，尚未與其他裝置同步。</div>':'')+
   (Store.mode==='cloud'?usersCard():'')+`<div class="card" ${Store.mode==='cloud'?'hidden':''}><h2>本機使用者（我是）</h2><div class="seg wrap">${S.config.people.map(p=>`<label><input type="radio" name="me" value="${esc(p.name)}" ${p.name===S.me?'checked':''} data-chg="me"><span>${esc(p.name)}</span></label>`).join('')}</div></div>
   <div class="card"><h2>人員（勾選者列入備用金對帳）</h2>${S.config.people.map((p,i)=>`<div class="set"><b>${esc(p.name)}</b><label class="note"><input type="checkbox" ${p.float?'checked':''} data-chg="pfloat" data-i="${i}"> 備用金</label><button class="btn sm danger" data-act="pdel" data-i="${i}">移除</button></div>`).join('')}
    <div class="addline"><input type="text" id="pname" placeholder="新增人員姓名"><button class="btn dark" data-act="padd">新增</button></div></div>
-  <div class="card"><h2>廠商（${vs.length} 家）</h2>${vs.length?vs.map(v=>`<div class="set" style="${v.off?'opacity:.5':''}"><b>${esc(v.name)}</b><select data-chg="vtype" data-id="${v.id}">${Object.keys(VTYPE).map(k=>`<option value="${k}" ${v.type===k?'selected':''}>${VTYPE[k]}</option>`).join('')}</select><button class="btn sm" data-act="voff" data-id="${v.id}">${v.off?'啟用':'停用'}</button></div>`).join(''):'<div class="empty">尚無廠商，可於此新增或記帳時直接建立</div>'}
+  <div class="card"><h2>${esc(bookName())}・廠商（${vs.length} 家）</h2>${vs.length?vs.map(v=>`<div class="set" style="${v.off?'opacity:.5':''}"><b>${esc(v.name)}</b>${books().length>1?`<select data-chg="vbook" data-id="${v.id}">${books().map(b=>`<option value="${esc(b.id)}" ${bookOf(v)===b.id?'selected':''}>${esc(b.name)}</option>`).join('')}</select>`:''}<select data-chg="vtype" data-id="${v.id}">${Object.keys(VTYPE).map(k=>`<option value="${k}" ${v.type===k?'selected':''}>${VTYPE[k]}</option>`).join('')}</select><button class="btn sm" data-act="voff" data-id="${v.id}">${v.off?'啟用':'停用'}</button></div>`).join(''):'<div class="empty">尚無廠商，可於此新增或記帳時直接建立</div>'}
    <div class="addline"><input type="text" id="vname" placeholder="新增廠商名稱"><select id="vtype" style="width:auto">${Object.keys(VTYPE).map(k=>`<option value="${k}">${VTYPE[k]}</option>`).join('')}</select><button class="btn dark" data-act="vadd">新增</button></div>
    <p class="note">付款類型決定記帳時的預設付款方式：日結現金→現金、週帳→記帳未付、匯款→匯款。</p></div>
+  <div class="card"><h2>帳本</h2>${books().map((b,i)=>`<div class="set"><b>${esc(b.name)}</b><button class="btn sm" data-act="brename" data-i="${i}">改名</button></div>`).join('')}
+   <div class="addline"><input type="text" id="bname" placeholder="新增帳本名稱"><button class="btn dark" data-act="badd">新增</button></div><p class="note">各帳本的記錄、廠商、應付、備用金與報表各自獨立；老闆可在畫面最上方切換。司機端固定記在「${esc(books()[0].name)}」。</p></div>
   <div class="card"><h2>休市日（填貨款期間時自動排除）</h2><div class="seg wrap">${'日一二三四五六'.split('').map((w,i)=>`<label><input type="checkbox" data-chg="offw" data-i="${i}" ${offW().includes(i)?'checked':''}><span>週${w}</span></label>`).join('')}</div>
    <div class="seg wrap" style="margin-top:10px">${offD().map((d,i)=>`<span class="btn sm" data-act="odel" data-i="${i}">${d}（${wk(d)}） ✕</span>`).join('')}</div>
    <div class="addline"><input type="date" id="odate"><button class="btn dark" data-act="oadd">新增休市日</button></div><p class="note">勾選每週固定休市的星期；過年、颱風等特定日期可另外新增。司機記帳時仍可自行增減。</p></div>
@@ -411,12 +423,13 @@ function usersCard(){
   const tag=u=>u.status==='pending'?`<span class="tag unpaid">待核准${u.want==='boss'?'・申請老闆端':''}</span>`:u.status==='off'?'<span class="tag void">停用</span>':u.role==='boss'?'<span class="tag settle">老闆</span>':'<span class="tag cash">司機</span>';
   return `<div class="card"><h2>LINE 帳號權限</h2>${us.length?us.map(u=>{const self=u.uid===S.uid,fixed=self||u.owner;
     return `<div style="padding:10px 0;border-bottom:1px solid var(--line)"><div style="font-weight:700;margin-bottom:6px">${esc(u.lineName||'（未提供名稱）')} ${tag(u)}${self?'<span class="tag">本人</span>':''}</div>
-     <div class="set" style="padding:0;border:0"><select data-chg="uname" data-id="${esc(u.uid)}" style="flex:1"><option value="">對應人員</option>${S.config.people.map(p=>`<option ${p.name===u.name?'selected':''}>${esc(p.name)}</option>`).join('')}</select>
+     <div class="set" style="padding:0;border:0;flex-wrap:wrap"><select data-chg="uname" data-id="${esc(u.uid)}" style="flex:1"><option value="">對應人員</option>${S.config.people.map(p=>`<option ${p.name===u.name?'selected':''}>${esc(p.name)}</option>`).join('')}</select>
+     ${u.role==='boss'&&books().length>1?`<select data-chg="ubook" data-id="${esc(u.uid)}"><option value="">預設帳本</option>${books().map(b=>`<option value="${esc(b.id)}" ${u.book===b.id?'selected':''}>${esc(b.name)}</option>`).join('')}</select>`:''}
      ${fixed?'':`<select data-chg="urole" data-id="${esc(u.uid)}"><option value="driver" ${u.role!=='boss'?'selected':''}>司機</option><option value="boss" ${u.role==='boss'?'selected':''}>老闆</option></select><button class="btn sm ${u.status==='active'?'danger':'dark'}" data-act="utoggle" data-id="${esc(u.uid)}">${u.status==='active'?'停用':'核准'}</button>`}</div></div>`}).join(''):'<div class="empty">尚無申請</div>'}
    <p class="note" style="margin-top:10px">對方用 LINE 開啟司機端或老闆端後會出現在此。選擇對應人員與身分（司機／老闆）後按「核准」即可使用；設為老闆者可看到全部帳務並管理設定。</p></div>`;
 }
 function dailyText(){
-  const dt=S.date,ok=live().filter(e=>e.date===dt),L=[`【西螺日結】${dt}（${wk(dt)}）`,
+  const dt=S.date,ok=live().filter(e=>e.date===dt),L=[`【西螺日結${books().length>1?'・'+bookName():''}】${dt}（${wk(dt)}）`,
     `現金支出：${fmt(sum(ok.filter(isCashOut),e=>e.amount))}`,`匯款支出：${fmt(sum(ok.filter(isTrOut),e=>e.amount))}`,
     `記帳未付：${fmt(sum(ok.filter(e=>e.type==='buy'&&e.pay==='unpaid'),e=>e.amount))}`];
   const pd=sum(ok.filter(e=>e.type==='buy'&&e.pending),e=>e.amount);if(pd)L.splice(2,0,`　其中先付未記（待補單）：${fmt(pd)}`);
@@ -443,7 +456,7 @@ const gF0=e=>[...e.goodsDates].sort()[0],gT0=e=>[...e.goodsDates].sort().slice(-
 function openBuy(id,clear){
   const e=id?S.entries.get(id):null;F={kind:'buy',id,photo:null,gdState:(e&&e.goodsDates&&e.goodsDates.length>1)?Object.fromEntries(rangeDates(gF0(e),gT0(e)).map(x=>[x,e.goodsDates.includes(x)])):{},gdTouched:!!(e&&e.goodsDates&&!(e.goodsDates.length===1&&e.goodsDates[0]===e.date)),payTouched:!!e,clear:!!clear,split:e&&e.goodsSplit?{...e.goodsSplit}:{},splitTouched:!!(e&&e.goodsSplit)};
   const cnt={};live().forEach(x=>{if(x.type==='buy')cnt[x.vendorId]=(cnt[x.vendorId]||0)+1});
-  const vs=[...S.vendors.values()].filter(v=>(!v.off&&(!DRV||v.type!=='transfer'))||(e&&e.vendorId===v.id)).sort((a,b)=>(cnt[b.id]||0)-(cnt[a.id]||0)||a.name.localeCompare(b.name,'zh-Hant'));
+  const vs=vendorsIn().filter(v=>(!v.off&&(!DRV||v.type!=='transfer'))||(e&&e.vendorId===v.id)).sort((a,b)=>(cnt[b.id]||0)-(cnt[a.id]||0)||a.name.localeCompare(b.name,'zh-Hant'));
   const pay=e?(e.pending&&!clear?'prepaid':e.pay):'cash';
   const gdBase=e?e.date:(DRV?today():S.date),gdSel=(e&&e.goodsDates&&e.goodsDates.length)?e.goodsDates:[gdBase];
   const gF=[...gdSel].sort()[0],gT=[...gdSel].sort().slice(-1)[0];
@@ -523,13 +536,13 @@ function saveBuy(form){
   const amount=num(d.amount);
   if(!$('#newv').hidden){
     const n=(d.nvname||'').trim();if(!n){toast('請輸入廠商名稱');return}
-    const ex=[...S.vendors.values()].find(v=>v.name===n);
-    if(ex){vid=ex.id;vname=ex.name}else{const v={id:uid(),name:n,type:d.nvtype||'daily',off:false};Store.saveVendor(v);S.vendors.set(v.id,v);vid=v.id;vname=n}
+    const ex=vendorsIn().find(v=>v.name===n);
+    if(ex){vid=ex.id;vname=ex.name}else{const v={id:uid(),name:n,type:d.nvtype||'daily',off:false,book:curBook()};Store.saveVendor(v);S.vendors.set(v.id,v);vid=v.id;vname=n}
   }else{if(!vid){toast('請選擇廠商');return}vname=vid===UNKNOWN?UNKNOWN_NAME:(S.vendors.get(vid)?.name||'')}
   if(amount<=0){toast('請輸入金額');return}
   if(!d.by){toast('請選擇經手人');return}
   const old=F.id?S.entries.get(F.id):null;
-  const e=old?{...old}:{id:uid(),type:'buy',createdAt:Date.now(),void:false};
+  const e=old?{...old}:{id:uid(),type:'buy',createdAt:Date.now(),void:false,book:curBook()};
   const pending=d.pay==='prepaid',pay=pending?'cash':d.pay,items=(d.items||'').trim();
   if(pending&&!items&&!F.photo&&!(old&&old.photo)){toast('先付未記請輸入品項或拍照品項');return}
   const ecats=[...form.querySelectorAll('input[name=cats]:checked')].map(i=>i.value),vendorPending=vid===UNKNOWN;
@@ -554,7 +567,7 @@ function saveSettle(form){
   const bills=ids.map(i=>S.entries.get(i)).filter(Boolean),billTotal=sum(bills,b=>b.amount),amount=num(d.amount);
   if(amount<=0){toast('請輸入實付金額');return}
   if(!d.by){toast('請選擇經手人');return}
-  const s={id:uid(),type:'settle',createdAt:Date.now(),updatedAt:Date.now(),void:false,date:d.date||today(),vendorId:F.vid,vendor:bills[0].vendor,amount,billTotal,billIds:ids,billDates:[...new Set(bills.map(b=>b.date))].sort(),billCats:[...new Set(bills.flatMap(b=>b.cats||[]))],method:d.method,by:d.by,note:(d.note||'').trim()};
+  const s={id:uid(),type:'settle',book:curBook(),createdAt:Date.now(),updatedAt:Date.now(),void:false,date:d.date||today(),vendorId:F.vid,vendor:bills[0].vendor,amount,billTotal,billIds:ids,billDates:[...new Set(bills.map(b=>b.date))].sort(),billCats:[...new Set(bills.flatMap(b=>b.cats||[]))],method:d.method,by:d.by,note:(d.note||'').trim()};
   if(F.photo){s.photo=true;Store.savePhoto(s.id,F.photo)}
   const upd=bills.map(b=>({...b,open:false,settleId:s.id,settledDate:s.date,updatedAt:Date.now()}));
   closeSheet();Store.saveEntries([s,...upd]);toast(`已結帳：${s.vendor} ${fmt(amount)}`);
@@ -562,7 +575,7 @@ function saveSettle(form){
 function saveFloat(form){
   const d=fd(form),amount=num(d.amount);
   if(!d.person){toast('請選擇保管人');return}if(amount<=0){toast('請輸入金額');return}
-  const e={id:uid(),type:form.dataset.kind,createdAt:Date.now(),updatedAt:Date.now(),void:false,date:d.date||today(),person:d.person,amount,by:S.me,note:(d.note||'').trim()};
+  const e={id:uid(),type:form.dataset.kind,book:curBook(),createdAt:Date.now(),updatedAt:Date.now(),void:false,date:d.date||today(),person:d.person,amount,by:S.me,note:(d.note||'').trim()};
   closeSheet();Store.saveEntries([e]);toast(`已登錄：${d.person}${e.type==='float_out'?'領用':'繳回'} ${fmt(amount)}`);
 }
 function voidEntry(id){
@@ -594,7 +607,7 @@ function dailyCanvas(){
   const n=Math.max(rows.length,1),H=TH+24+RH*(n+1)+28+56*tot.length+(fl.length?40+44*fl.length:0)+70;
   const cv=document.createElement('canvas');cv.width=W;cv.height=H;const g=cv.getContext('2d');
   g.fillStyle='#fff';g.fillRect(0,0,W,H);g.fillStyle='#1F2937';g.fillRect(0,0,W,TH);
-  g.fillStyle='#fff';g.textBaseline='middle';g.font='bold 46px '+F;g.fillText('西螺日結表',P,52);
+  g.fillStyle='#fff';g.textBaseline='middle';g.font='bold 46px '+F;g.fillText('西螺日結表'+(books().length>1?'・'+bookName():''),P,52);
   g.font='28px '+F;g.fillStyle='#D1D5DB';g.fillText(`${dt}（${wk(dt)}）・採鮮農產行`,P,100);
   g.textAlign='right';g.fillText(`共 ${rows.length} 筆`,W-P,100);g.textAlign='left';
   const fit=(t,w)=>{t=String(t||'');if(g.measureText(t).width<=w)return t;while(t.length>1&&g.measureText(t+'…').width>w)t=t.slice(0,-1);return t+'…'};
@@ -614,7 +627,7 @@ function dailyCanvas(){
   return cv;
 }
 function openDailyImg(){
-  const cv=dailyCanvas();F={img:cv,imgName:`西螺日結_${S.date}.png`};
+  const cv=dailyCanvas();F={img:cv,imgName:`西螺日結_${bookName()}_${S.date}.png`};
   openSheet(head('日結表格圖片')+`<img class="pic" style="margin-top:8px" src="${cv.toDataURL('image/png')}" alt="日結表">
    <div class="grid2" style="margin-top:14px"><button class="btn primary" data-act="imgshare">分享到 LINE</button><button class="btn" data-act="imgsave">下載圖片</button></div>
    <p class="note">按「分享到 LINE」後在分享選單選 LINE 與對象；若沒有反應，請長按上方圖片選「儲存影像」或「分享」。日期依記帳頁目前所選日期（${md(S.date)}）。</p>`);
@@ -625,13 +638,13 @@ function imgBlob(){return new Promise(r=>F.img.toBlob(r,'image/png'))}
 async function exportMonth(){
   const a=S.rep,ym=S.month;if(!a)return;
   const kind=e=>({buy:'進貨',settle:'結帳付款',float_out:'備用金領用',float_back:'備用金繳回'}[e.type]);
-  const src=(Store.mode==='local'||ym+'-01'>=windowStart())?all():(S.monthCache[ym]||[]);
+  const src=(Store.mode==='local'||ym+'-01'>=windowStart())?all():(S.monthCache[ym]||[]).filter(inBook);
   const rows=src.filter(e=>e.date.startsWith(ym)||(accr(e)[ym]>0)).sort((x,y)=>x.date===y.date?x.createdAt-y.createdAt:(x.date<y.date?-1:1));
   const s1=[['日期','類別','廠商／對象','金額','付款方式','經手人','狀態','帳單合計','折讓尾差','單據照片','品項','菜類','付款涵蓋貨款日','進貨歸屬月份金額','備註']].concat(rows.map(e=>[e.date,kind(e),e.vendor||e.person||'',e.amount,e.type==='buy'?PAY[e.pay]:e.type==='settle'?PAY[e.method]:'現金',e.by||'',e.void?'作廢':e.pending?'先付未記・待補單':e.type==='buy'&&e.pay==='unpaid'?(e.open?'未結':'已結 '+(e.settledDate||'')):'',e.type==='settle'?e.billTotal:'',e.type==='settle'?e.billTotal-e.amount:'',e.photo?'有':'',e.items||'',e.type==='settle'?settleCats(e).join('、'):(e.cats||[]).join('、'),[...new Set(goodsOf(e))].sort().join('、'),e.void?'':Object.keys(accr(e)).sort().map(k=>k+'：'+accr(e)[k]).join('；'),e.note||'']));
   const s2=[['廠商','進貨金額','本月付款','本月帳單未結']].concat(Object.values(a.vendors).sort((x,y)=>y.buy-x.buy).map(v=>[v.name,v.buy,v.paid,v.unpaid]),[['合計',a.buy,a.paidCash+a.paidTr,a.unpaid]]);
   const s3=[['日期','進貨金額','現金支出','匯款支出']].concat(Object.keys(a.days).sort().map(d=>[d,a.days[d].buy,a.days[d].cash,a.days[d].tr]),[['合計',a.buy,a.paidCash,a.paidTr]]);
   const s4=[['項目','金額'],['本月進貨總額',a.buy],['　現金進貨',a.buyCash],['　記帳進貨',a.buyCredit],['　匯款進貨',a.buyTr],['本月付款總額',a.paidCash+a.paidTr],['　現金支出',a.paidCash],['　匯款支出',a.paidTr],['本月帳單尚未結',a.unpaid],['先付未記尚待補單',a.pending],['結帳折讓／尾差',a.discount]];
-  const name=`西螺貨款帳_${ym}`;
+  const name=`西螺貨款帳_${bookName()}_${ym}`;
   try{
     if(!window.XLSX)await loadScript('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js');
     const wb=XLSX.utils.book_new();[['月結摘要',s4],['廠商彙總',s2],['每日彙總',s3],['交易明細',s1]].forEach(([n,d])=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(d),n));
@@ -669,11 +682,13 @@ const ACT={
   pdel:t=>{const p=S.config.people[+t.dataset.i];if(S.config.people.length<=1){toast('至少保留一位人員');return}if(!confirm(`移除人員「${p.name}」？既有記錄不受影響。`))return;Store.saveConfig({...S.config,people:S.config.people.filter((_,i)=>i!==+t.dataset.i)})},
   oadd:()=>{const d=$('#odate').value;if(!d||offD().includes(d))return;Store.saveConfig({...S.config,offDates:[...offD(),d].sort()})},
   odel:t=>{Store.saveConfig({...S.config,offDates:offD().filter((_,i)=>i!==+t.dataset.i)})},
+  badd:()=>{const n=$('#bname').value.trim();if(!n)return;if(books().some(b=>b.name===n)){toast('帳本已存在');return}Store.saveConfig({...S.config,books:[...books(),{id:'b'+uid(),name:n}]})},
+  brename:t=>{const b=books()[+t.dataset.i],n=(prompt('帳本名稱',b.name)||'').trim();if(!n||n===b.name)return;Store.saveConfig({...S.config,books:books().map((x,i)=>i===+t.dataset.i?{...x,name:n}:x)})},
   cadd:()=>{const n=$('#cname').value.trim();if(!n)return;if(cats().includes(n)){toast('已存在');return}Store.saveConfig({...S.config,cats:[...cats(),n]})},
   cdel:t=>{const c=cats()[+t.dataset.i];if(cats().length<=1||!confirm(`移除菜類「${c}」？`))return;Store.saveConfig({...S.config,cats:cats().filter((_,i)=>i!==+t.dataset.i)})},
-  vadd:()=>{const n=$('#vname').value.trim();if(!n)return;if([...S.vendors.values()].some(v=>v.name===n)){toast('廠商已存在');return}Store.saveVendor({id:uid(),name:n,type:$('#vtype').value,off:false})},
+  vadd:()=>{const n=$('#vname').value.trim();if(!n)return;if(vendorsIn().some(v=>v.name===n)){toast('廠商已存在');return}Store.saveVendor({id:uid(),name:n,type:$('#vtype').value,off:false,book:curBook()})},
   voff:t=>{const v=S.vendors.get(t.dataset.id);Store.saveVendor({...v,off:!v.off})},
-  backup:()=>{const o={v:1,at:new Date().toISOString(),entries:all(),vendors:[...S.vendors.values()],config:S.config};download(new Blob([JSON.stringify(o)],{type:'application/json'}),`西螺記帳備份_${today()}.json`)}
+  backup:()=>{const o={v:1,at:new Date().toISOString(),entries:allBooks(),vendors:[...S.vendors.values()],config:S.config};download(new Blob([JSON.stringify(o)],{type:'application/json'}),`西螺記帳備份_${today()}.json`)}
 };
 const gdOn=d=>d in F.gdState?F.gdState[d]:!isOff(d);
 function currentGds(){const fm=$('#fm');if(!fm||!fm.querySelector('[name=gfrom]'))return[];const all=rangeDates(fm.querySelector('[name=gfrom]').value,fm.querySelector('[name=gto]').value);return all.length<=1?all:all.filter(gdOn)}
@@ -701,10 +716,12 @@ const CHG={
   month:t=>{if(t.value){S.month=t.value;render()}},
   me:t=>{S.me=t.value;localStorage.setItem('xl_me_'+ROLE,S.me);if(sheetOpen())closeSheet();render();toast('本機使用者：'+S.me)},
   uname:t=>{Store.saveUser({uid:t.dataset.id,name:t.value})},
+  ubook:t=>{Store.saveUser({uid:t.dataset.id,book:t.value})},
   urole:t=>{const u=S.users.get(t.dataset.id);if(t.value==='boss'&&!confirm(`確定將「${(u&&u.lineName)||''}」設為老闆？老闆可看到全部帳務並管理人員、廠商與權限。`)){t.value='driver';return}Store.saveUser({uid:t.dataset.id,role:t.value})},
   vsel:t=>{$('#newv').hidden=true;const u=$('#unkTip');if(u)u.hidden=t.value!==UNKNOWN;setPay(t.dataset.type)},
   nvtype:t=>setPay(t.value),
   offw:t=>{const i=+t.dataset.i,w=offW().filter(x=>x!==i);if(t.checked)w.push(i);Store.saveConfig({...S.config,offWeekdays:w.sort()})},
+  book:t=>{S.book=t.value;localStorage.setItem('xl_book',S.book);S.rep=null;render();toast('目前帳本：'+bookName())},
   gd:()=>{F.gdTouched=true;F.splitTouched=false;const a=$('#fm [name=gfrom]'),b=$('#fm [name=gto]');if(a.value&&b.value&&a.value>b.value)[a.value,b.value]=[b.value,a.value];gdRender();splitUI()},
   gdc:t=>{F.gdState[t.value]=t.checked;F.gdTouched=true;F.splitTouched=false;if(!currentGds().length){F.gdState[t.value]=true;t.checked=true;toast('請至少保留一天')}gdRender();splitUI()},
   pdate:t=>{if(!F.gdTouched&&t.value){$('#fm [name=gfrom]').value=t.value;$('#fm [name=gto]').value=t.value;gdRender();splitUI()}},
@@ -713,6 +730,7 @@ const CHG={
   billsum:()=>{const tot=sum([...document.querySelectorAll('#fm input[name=bill]:checked')],i=>+i.dataset.amt);$('#btot').textContent=fmt(tot);if(!F.amtTouched)$('#fm [name=amount]').value=tot},
   photo:async t=>{const f=t.files[0];if(!f)return;try{F.photo=await compress(f);const i=$('#thumb');i.src=F.photo;i.hidden=false}catch(e){toast('照片讀取失敗')}},
   pfloat:t=>{const people=S.config.people.map((p,i)=>i===+t.dataset.i?{...p,float:t.checked}:p);Store.saveConfig({...S.config,people})},
+  vbook:t=>{const v=S.vendors.get(t.dataset.id);Store.saveVendor({...v,book:t.value});toast('已移至其他帳本（既有記錄不會跟著移動）')},
   vtype:t=>{const v=S.vendors.get(t.dataset.id);Store.saveVendor({...v,type:t.value})},
   restore:async t=>{const f=t.files[0];if(!f)return;try{const o=JSON.parse(await f.text());if(!Array.isArray(o.entries))throw 0;if(!confirm(`匯入 ${o.entries.length} 筆記錄、${(o.vendors||[]).length} 家廠商？相同編號之資料將被覆蓋。`))return;(o.vendors||[]).forEach(v=>Store.saveVendor(v));if(o.config)Store.saveConfig(o.config);Store.saveEntries(o.entries);toast('匯入完成')}catch(e){toast('備份檔格式不正確')}}
 };
