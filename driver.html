@@ -398,22 +398,20 @@ function render(){
   ({home:rHome,trip:rTrip,checkout:rCheckout,edit:rEdit,history:rHistory})[V](st,head);
 }
 function showOnly(v){['home','trip','checkout','edit','history'].forEach(function(k){$('#v-'+k).hidden=k!==v})}
-function links(){return '<div class="links"><button class="linkbtn" data-a="go" data-v="history">歷史紀錄</button><button class="linkbtn" data-a="go" data-v="edit">調整廠商順序</button></div>'}
+function links(){return '<div class="links"><button class="linkbtn" data-a="go" data-v="history">歷史紀錄</button></div>'}
 function rHome(st,head){
-  $('#v-home').innerHTML=head+(st.started?'<button class="btn primary big" data-a="go" data-v="trip">繼續今日記帳</button>':'<button class="btn primary big" data-a="start">開始記帳</button><p class="note">出發前先輸入今天帶出多少現金，之後每付一筆就點廠商、輸入金額。</p>')+links();
+  $('#v-home').innerHTML=head+(st.started?'<button class="btn primary big" data-a="go" data-v="trip">繼續今日記帳</button>':'<button class="btn primary big" data-a="start">開始記帳</button><p class="note">出發前先輸入今天帶出多少現金，之後每付一筆就按「記一筆支出」輸入金額。</p>')+links();
 }
+var vlabel=function(e){return e.vendorPending?'支出':e.vendor};
 function rTrip(st){
-  var paidBy={};st.buys.forEach(function(e){paidBy[e.vendorId]=(paidBy[e.vendorId]||0)+e.amount});
-  var vs=vendorList();
-  var tiles=vs.map(function(v){return '<button class="tile" data-a="pay" data-id="'+v.id+'"><span class="tn">'+esc(v.name)+'</span><span class="tl">'+(paidBy[v.id]?'今日 '+fmt(paidBy[v.id]):(isCredit(v)?'記帳':'付現'))+'</span></button>'}).join('');
-  var rows=st.buys.map(function(e){return '<li class="row"><span class="time">'+tm(e.createdAt)+'</span><span class="nm">'+esc(e.vendor)+(e.pay==='unpaid'?' <span class="lab">記帳</span>':'')+'</span><span class="am">'+fmt(e.amount)+'</span><button class="del" data-a="del" data-id="'+e.id+'" aria-label="刪除">✕</button></li>'}).join('');
+  var rows=st.buys.map(function(e){return '<li class="row"><span class="time">'+tm(e.createdAt)+'</span><span class="nm">'+esc(vlabel(e))+(e.pay==='unpaid'?' <span class="lab">記帳</span>':'')+'</span><span class="am">'+fmt(e.amount)+'</span><button class="del" data-a="del" data-id="'+e.id+'" aria-label="刪除">✕</button></li>'}).join('');
   $('#v-trip').innerHTML='<div class="top"><div class="sum">'
    +'<button class="sumcell" data-a="addcash"><span class="lab">帶出 ＋</span><span class="val">'+fmt(st.out)+'</span></button>'
    +'<div class="sumcell"><span class="lab">已付 '+st.cash.length+' 筆</span><span class="val">'+fmt(st.paid)+'</span></div>'
    +'<div class="sumcell main"><span class="lab">剩餘現金</span><span class="val'+(st.remain<0?' neg':'')+'">'+fmt(st.remain)+'</span></div></div></div>'
-   +(st.co?'<div class="result ok">今日已結帳<small>要再記帳可以直接點廠商；結帳可重做。</small></div>':'')
-   +(vs.length?'<div class="grid">'+tiles+'</div>':'<p class="note">還沒有可選的廠商，請老闆在老闆端「設定」新增。</p>')
-   +'<p class="sec">今日已記（'+st.buys.length+' 筆）</p>'+(rows?'<ul class="list">'+rows+'</ul>':'<p class="note">還沒有記錄。點上面的廠商開始記。</p>')
+   +(st.co?'<div class="result ok">今日已結帳<small>要再記帳可以直接按下面的按鈕；結帳可重做。</small></div>':'')
+   +'<button class="btn primary big" style="min-height:96px;font-size:26px" data-a="pay">＋ 記一筆支出</button>'
+   +'<p class="sec">今日已記（'+st.buys.length+' 筆）</p>'+(rows?'<ul class="list">'+rows+'</ul>':'<p class="note">還沒有記錄。每付一筆錢就按上面的按鈕，輸入金額。</p>')
    +links()
    +'<div class="bar"><button class="btn" data-a="addcash">追加現金</button><button class="btn primary" data-a="go" data-v="checkout">收工結帳</button></div>';
 }
@@ -421,8 +419,8 @@ function coText(st,actual){
   var diff=actual==null?null:actual-st.remain,L=['【司機日結】'+md(today())+'（'+wk(today())+'）'+S.me,'帶出現金 '+fmt(st.out),'已付現金 '+fmt(st.paid)+'（'+st.cash.length+' 筆）'];
   if(st.back)L.push('已繳回 '+fmt(st.back));
   L.push('應剩 '+fmt(st.remain)+(actual==null?'':'／實剩 '+fmt(actual)+(diff===0?'　相符':diff<0?'　短少 '+fmt(-diff):'　多出 '+fmt(diff))));
-  if(st.cash.length){L.push('','－付現明細－');st.cash.slice().reverse().forEach(function(e){L.push(tm(e.createdAt)+' '+e.vendor+' '+fmt(e.amount))})}
-  if(st.credit.length){L.push('','－記帳未付－');st.credit.slice().reverse().forEach(function(e){L.push(tm(e.createdAt)+' '+e.vendor+' '+fmt(e.amount))})}
+  if(st.cash.length){L.push('','－付現明細－');st.cash.slice().reverse().forEach(function(e){L.push(tm(e.createdAt)+' '+(e.vendorPending?'':e.vendor+' ')+fmt(e.amount))})}
+  if(st.credit.length){L.push('','－記帳未付－');st.credit.slice().reverse().forEach(function(e){L.push(tm(e.createdAt)+' '+(e.vendorPending?'':e.vendor+' ')+fmt(e.amount))})}
   return L.join('\n');
 }
 function rCheckout(st){
@@ -447,7 +445,7 @@ function rHistory(){
   $('#v-history').innerHTML='<div class="top"><div class="bar-head"><button class="back" data-a="go" data-v="trip">‹ 返回</button><h1>歷史紀錄</h1></div></div>'
    +(ks.length?ks.map(function(k){var L=days[k],buys=L.filter(function(e){return e.type==='buy'}).sort(function(a,b){return a.createdAt-b.createdAt}),co=L.filter(function(e){return e.type==='float_back'&&e.checkout})[0];
       var tot=sum(buys,function(e){return e.amount}),bd=!co?'<span class="badge">未結帳</span>':(co.diff||0)===0?'<span class="badge ok">相符</span>':'<span class="badge bad">'+(co.diff<0?'短 '+fmt(-co.diff):'多 '+fmt(co.diff))+'</span>';
-      return '<details><summary><span>'+md(k)+'（'+wk(k)+'）<span class="sub">'+buys.length+' 筆・'+fmt(tot)+'</span></span>'+bd+'</summary><ul class="list">'+(buys.map(function(e){return '<li class="row ro"><span class="time">'+tm(e.createdAt)+'</span><span class="nm">'+esc(e.vendor)+(e.pay==='unpaid'?' <span class="lab">記帳</span>':'')+'</span><span class="am">'+fmt(e.amount)+'</span></li>'}).join('')||'<li class="row ro"><span class="time"></span><span class="nm" style="color:var(--muted)">無記帳</span><span></span></li>')+'</ul></details>'}).join(''):'<p class="note">還沒有紀錄。</p>');
+      return '<details><summary><span>'+md(k)+'（'+wk(k)+'）<span class="sub">'+buys.length+' 筆・'+fmt(tot)+'</span></span>'+bd+'</summary><ul class="list">'+(buys.map(function(e){return '<li class="row ro"><span class="time">'+tm(e.createdAt)+'</span><span class="nm">'+esc(vlabel(e))+(e.pay==='unpaid'?' <span class="lab">記帳</span>':'')+'</span><span class="am">'+fmt(e.amount)+'</span></li>'}).join('')||'<li class="row ro"><span class="time"></span><span class="nm" style="color:var(--muted)">無記帳</span><span></span></li>')+'</ul></details>'}).join(''):'<p class="note">還沒有紀錄。</p>');
 }
 
 /* ---------- 數字鍵盤 ---------- */
@@ -462,8 +460,8 @@ function drawPad(){
    +'<div class="pad">'+['1','2','3','4','5','6','7','8','9','00','0','⌫'].map(function(k){return '<button class="key'+(k==='⌫'?' back':'')+'" data-a="key" data-k="'+k+'">'+k+'</button>'}).join('')+'</div>'
    +'<button class="btn primary big" data-a="padok"'+(n>0||o.allowZero?'':' disabled')+'>'+esc(typeof o.ok==='function'?o.ok():o.ok)+'</button></div>';
 }
-function mkBuy(v,amount,credit){
-  var t=today();return{id:uid(),type:'buy',book:'main',createdAt:Date.now(),updatedAt:Date.now(),void:false,date:t,vendorId:v.id,vendor:v.name,amount:amount,pay:credit?'unpaid':'cash',open:!!credit,pending:false,items:'',cats:[],vendorPending:false,goodsDates:credit?null:[t],goodsSplit:null,by:S.me,note:''};
+function mkBuy(amount){
+  var t=today();return{id:uid(),type:'buy',book:'main',createdAt:Date.now(),updatedAt:Date.now(),void:false,date:t,vendorId:UNKNOWN,vendor:UNKNOWN_NAME,amount:amount,pay:'cash',open:false,pending:false,items:'',cats:[],vendorPending:true,goodsDates:[t],goodsSplit:null,by:S.me,note:''};
 }
 function mkFloat(kind,amount,extra){return Object.assign({id:uid(),type:kind,book:'main',createdAt:Date.now(),updatedAt:Date.now(),void:false,date:today(),person:S.me,amount:amount,by:S.me,note:''},extra||{})}
 function setVoid(id,v){var e=S.entries.get(id);if(!e)return;var n=Object.assign({},e,{void:v,updatedAt:Date.now()});if(e.type==='buy'&&e.pay==='unpaid')n.open=!v;Store.saveEntries([n])}
@@ -473,12 +471,9 @@ var ACT2={
   weblogin:function(){liff.login({redirectUri:location.href.split('?')[0]})},
   start:function(){openPad({title:'今天帶出多少現金？',hint:'沒有帶現金就直接按「開始」',chips:[10000,20000,30000,50000],ok:'開始',allowZero:true,done:function(n){if(n>0)Store.saveEntries([mkFloat('float_out',n)]);show('trip');if(n>0)toast('帶出現金 '+fmt(n))}})},
   addcash:function(){openPad({title:'追加現金',hint:'老闆再給、或自己先墊的現金',chips:[5000,10000,20000],ok:'加入',done:function(n){var e=mkFloat('float_out',n);Store.saveEntries([e]);toast('已追加 '+fmt(n),function(){setVoid(e.id,true)})}})},
-  pay:function(t){var v=S.vendors.get(t.dataset.id);if(!v)return;var credit=isCredit(v),seen={},chips=[];
-    live().filter(function(e){return e.type==='buy'&&e.vendorId===v.id}).sort(function(a,b){return b.createdAt-a.createdAt}).forEach(function(e){if(!seen[e.amount]&&chips.length<4){seen[e.amount]=1;chips.push(e.amount)}});
-    openPad({title:v.name,chips:chips,hint:function(n){if(credit)return'記帳未付，不扣現金';var r=stat().remain-n;return n?'付完剩 '+fmt(r):'付現'},
-      toggle:function(){return credit?'這筆改成付現':'這筆改成記帳（先不付錢）'},onToggle:function(){credit=!credit},ok:function(){return credit?'記下（記帳）':'記下'},
-      done:function(n){var e=mkBuy(v,n,credit);Store.saveEntries([e]);toast('已記 '+v.name+' '+fmt(n)+(credit?'（記帳）':''),function(){setVoid(e.id,true)})}})},
-  del:function(t){var e=S.entries.get(t.dataset.id);if(!e)return;setVoid(e.id,true);toast('已刪除 '+e.vendor+' '+fmt(e.amount),function(){setVoid(e.id,false)})},
+  pay:function(){openPad({title:'記一筆支出',hint:function(n){return n?'付完剩 '+fmt(stat().remain-n):'輸入這筆付了多少錢'},ok:'記下',
+      done:function(n){var e=mkBuy(n);Store.saveEntries([e]);toast('已記 '+fmt(n),function(){setVoid(e.id,true)})}})},
+  del:function(t){var e=S.entries.get(t.dataset.id);if(!e)return;setVoid(e.id,true);toast('已刪除 '+fmt(e.amount),function(){setVoid(e.id,false)})},
   undo:function(){var f=toast.undo;toast.undo=null;$('#toast').hidden=true;if(f)f()},
   key:function(t){var k=t.dataset.k;if(PAD.fresh&&k!=='⌫'){PAD.v='';}PAD.fresh=false;if(k==='⌫')PAD.v=PAD.v.slice(0,-1);else if((PAD.v+k).replace(/^0+/,'').length<=8)PAD.v=(PAD.v+k).replace(/^0+(?=\d)/,'');drawPad()},
   chip:function(t){PAD.v=String(t.dataset.v);PAD.fresh=true;drawPad()},
