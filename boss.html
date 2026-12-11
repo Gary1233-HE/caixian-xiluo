@@ -365,15 +365,41 @@ async function pushToExpenses(btn){
 }
 
 // 自動：報表算完後，數字跟上次推的不一樣就靜靜同步一次
-async function autoSyncExpenses(rows,book,ym,bname){
-  if(!autoSyncOn()||Store.mode==='local'||DRV)return;
-  if(!rows.length)return;                                       // 沒有進貨就不寫
-  if(localStorage.getItem(SIGK(book,ym))===expSig(rows))return;  // 內容沒變
+async function autoSyncExpenses(rows,book,ym,bname,quiet){
+  if(!autoSyncOn()||Store.mode==='local'||DRV)return false;
+  if(!rows.length)return false;                                       // 沒有進貨就不寫
+  if(localStorage.getItem(SIGK(book,ym))===expSig(rows))return false;  // 內容沒變
   try{
     await writeExpenses(book,ym,bname,rows);
-    toast(`已自動同步 ${ym} ${bname} 進貨 ${fmt(expTotal(rows))} 到支出記錄`);
+    if(!quiet)toast(`已自動同步 ${ym} ${bname} 進貨 ${fmt(expTotal(rows))} 到支出記錄`);
     if(S.tab==='rep'&&S.month===ym)render();
-  }catch(e){console.error('自動同步失敗',e)}                     // 自動同步失敗不打擾，手動按鈕仍可用
+    return true;
+  }catch(e){console.error('自動同步失敗',e);return false}              // 自動同步失敗不打擾，手動按鈕仍可用
+}
+
+/* 登入後背景同步：資料一載好就把本月與上月的進貨推到支出記錄，
+   不必特地打開報表頁。更早的月份仍由報表頁載入時處理。 */
+let syncTimer=null,syncing=false;
+function scheduleAutoSync(){
+  if(DRV||syncing||!autoSyncOn()||Store.mode==='local')return;
+  if(!S.ready||S.gate||S.block)return;
+  clearTimeout(syncTimer);
+  syncTimer=setTimeout(syncRecentMonths,1500);   // 等快照穩定再推，避免連寫好幾次
+}
+async function syncRecentMonths(){
+  if(syncing)return;
+  syncing=true;
+  try{
+    const d=new Date(),cur=dstr(d).slice(0,7);
+    d.setDate(0);const prev=dstr(d).slice(0,7);
+    const full=allBooks();
+    let n=0;
+    for(const ym of [cur,prev])
+      for(const bk of books())
+        if(await autoSyncExpenses(expDayRows(full.filter(e=>bookOf(e)===bk.id),ym),bk.id,ym,bk.name,true))n++;
+    if(n)toast('進貨已同步到支出記錄');
+  }catch(e){console.error('背景同步失敗',e)}
+  syncing=false;
 }
 
 /* ===================== 帳務計算 ===================== */
@@ -457,6 +483,7 @@ function render(){
   const sw=(!DRV&&books().length>1)?`<div class="seg" style="margin-bottom:12px">${books().map(b=>`<label><input type="radio" name="bk" value="${esc(b.id)}" data-chg="book" ${b.id===curBook()?'checked':''}><span>${esc(b.name)}</span></label>`).join('')}</div>`:'';
   m.innerHTML=sw+({home:vHome,pay:vPay,float:vFloat,rep:vRep,set:vSet})[S.tab]();
   if(S.tab==='rep')loadRep();
+  scheduleAutoSync();
   if(Store.mode==='local'&&!S.me&&!sheetOpen())pickMe();
 }
 function dateNav(){return `<div class="datenav"><button data-act="day" data-n="-1">◀</button><div class="d">${md(S.date)}（${wk(S.date)}）${S.date===today()?' 今日':''}<input type="date" value="${S.date}" data-chg="date"></div><button data-act="day" data-n="1">▶</button>${S.date!==today()?'<button data-act="day" data-n="0">今天</button>':''}</div>`}
