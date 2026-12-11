@@ -124,6 +124,16 @@ const FIREBASE_CONFIG = {
 };
 const LIFF_ID = DRV?'2012916010-Xk7FCSrT':'2012916010-fAmCnRyD';   // 兩端各自的 LIFF ID（端點分別為 driver.html／boss.html）
 const AUTH_ENDPOINT = 'https://caixian-xiluo-auth.pinkgary123.workers.dev/';   // 身分驗證服務網址（Cloudflare Worker）
+// 支出記錄系統（caixian-expenses）：報表頁可把當月進貨金額推過去，成為該月的進貨成本
+const EXPENSE_CONFIG = {
+  apiKey: "AIzaSyByhwd94GcW2jdSLZVX8rVs8aVLizxmb0M",
+  authDomain: "caixian-expenses.firebaseapp.com",
+  projectId: "caixian-expenses",
+  storageBucket: "caixian-expenses.firebasestorage.app",
+  messagingSenderId: "730009001451",
+  appId: "1:730009001451:web:8ccc3fb594f38872e48dae"
+};
+const EXPENSE_CAT = 'cat_purchase';   // 支出記錄裡的「進貨成本」分類 id
 /* ==================================================== */
 
 const $=(s,r=document)=>r.querySelector(s);
@@ -256,6 +266,56 @@ function FireStore(){
   };
 }
 const Store=(FIREBASE_CONFIG&&LIFF_ID&&AUTH_ENDPOINT)?FireStore():LocalStore();   // 三項設定齊備才啟用雲端
+
+/* ============== 推送到支出記錄（caixian-expenses） ==============
+   以權責基礎推送：當月進貨金額依付款別拆成現金／匯款／記帳三筆。
+   文件 id 固定，重複推送會覆蓋同一筆，不會累加。金額為 0 的會刪掉。 */
+let expDb=null;
+function expenseDb(){
+  if(expDb)return expDb;
+  if(!window.firebase||!firebase.firestore)throw new Error('雲端模式才能推送');
+  const app=firebase.apps.find(a=>a.name==='exp')||firebase.initializeApp(EXPENSE_CONFIG,'exp');
+  expDb=app.firestore();
+  return expDb;
+}
+const lastDayOfYm=ym=>{const[y,m]=ym.split('-').map(Number);return dstr(new Date(y,m,0))};
+
+async function pushToExpenses(btn){
+  if(Store.mode==='local')return toast('本機模式無法推送，需雲端模式');
+  const a=S.rep;
+  if(!a)return toast('請先等報表算完');
+  const ym=S.month,book=curBook(),bname=bookName();
+  const parts=[
+    {pay:'cash',    amt:Math.round(a.buyCash||0),   label:'現金'},
+    {pay:'transfer',amt:Math.round(a.buyTr||0),     label:'匯款'},
+    {pay:'unpaid',  amt:Math.round(a.buyCredit||0), label:'記帳'}
+  ];
+  const tot=parts.reduce((s,p)=>s+p.amt,0);
+  if(!tot)return toast(ym+' 這本帳沒有進貨金額');
+  const lines=parts.filter(p=>p.amt).map(p=>`${p.label} ${fmt(p.amt)}`).join('、');
+  if(!confirm(`把 ${ym}「${bname}」的進貨金額推到支出記錄？\n\n${lines}\n合計 ${fmt(tot)}\n\n會寫成該月的進貨成本；重複推送只會覆蓋同一批，不會重複累加。`))return;
+
+  if(btn){btn.disabled=true;btn.textContent='推送中…'}
+  try{
+    const db2=expenseDb(),date=lastDayOfYm(ym),b=db2.batch();
+    parts.forEach(p=>{
+      const ref=db2.collection('expenses').doc(`xl_${book}_${ym}_${p.pay}`);
+      if(p.amt>0){
+        b.set(ref,{amount:p.amt,date,note:`西螺進貨 · ${bname} · ${p.label}`,
+          categoryId:EXPENSE_CAT,pay:p.pay,staffId:'',staffName:'',
+          user:S.me||'',createdAt:Date.now(),xiluoBook:book,xiluoYm:ym});
+      }else{
+        b.delete(ref);   // 金額歸零就把舊的那筆刪掉，避免留下過期數字
+      }
+    });
+    await b.commit();
+    toast(`已推送 ${fmt(tot)} 到支出記錄`);
+  }catch(e){
+    console.error(e);
+    toast('推送失敗：'+(e.code||e.message));
+  }
+  if(btn){btn.disabled=false;btn.textContent='推送到支出記錄'}
+}
 
 /* ===================== 帳務計算 ===================== */
 const DEFAULT_BOOKS=[{id:'main',name:'蔬菜帳'},{id:'mush',name:'菇類帳'}];
@@ -395,7 +455,9 @@ async function loadRep(){
   const vs=Object.values(a.vendors).sort((x,y)=>y.buy-x.buy),ds=Object.keys(a.days).sort();
   const box=$('#rep');if(!box)return;
   box.innerHTML=`<div class="card"><h2>進貨金額（權責基礎）</h2><p class="note" style="margin:-4px 0 8px">依貨款日認列；跨月付款依所填各月金額，未填者按日數分配。</p><div class="total"><span>本月進貨總額</span><b class="num">${fmt(a.buy)}</b></div>
-   <div class="grid2" style="grid-template-columns:repeat(3,1fr);margin-top:10px"><div class="stat"><span>現金進貨</span><b class="num">${fmt(a.buyCash)}</b></div><div class="stat"><span>記帳進貨</span><b class="num">${fmt(a.buyCredit)}</b></div><div class="stat"><span>匯款進貨</span><b class="num">${fmt(a.buyTr)}</b></div></div></div>
+   <div class="grid2" style="grid-template-columns:repeat(3,1fr);margin-top:10px"><div class="stat"><span>現金進貨</span><b class="num">${fmt(a.buyCash)}</b></div><div class="stat"><span>記帳進貨</span><b class="num">${fmt(a.buyCredit)}</b></div><div class="stat"><span>匯款進貨</span><b class="num">${fmt(a.buyTr)}</b></div></div>
+   <button class="btn" data-act="pushexp" style="margin-top:10px;width:100%">推送到支出記錄</button>
+   <p class="note" style="margin:8px 0 0">把上面三個數字寫成支出記錄的${esc(bookName())}進貨成本（記在 ${S.month} 月底）。重複推送會覆蓋同一批，不會重複累加。</p></div>
   <div class="card"><h2>實際付款（現金基礎）</h2><div class="total"><span>本月付款總額</span><b class="num">${fmt(a.paidCash+a.paidTr)}</b></div>
    <div class="grid2" style="margin-top:10px"><div class="stat"><span>現金支出</span><b class="num">${fmt(a.paidCash)}</b></div><div class="stat"><span>匯款支出</span><b class="num">${fmt(a.paidTr)}</b></div><div class="stat"><span>本月帳單尚未結</span><b class="num" style="color:var(--amber)">${fmt(a.unpaid)}</b></div><div class="stat"><span>結帳折讓／尾差</span><b class="num">${fmt(a.discount)}</b></div><div class="stat" style="grid-column:1/-1"><span>現金支出中「先付未記」尚待補單</span><b class="num" style="color:var(--amber)">${fmt(a.pending)}</b></div></div></div>
   <div class="card"><h2>廠商彙總</h2>${vs.length?`<table><thead><tr><th>廠商</th><th>進貨</th><th>本月付款</th><th>未結</th></tr></thead><tbody>${vs.map(v=>`<tr><td>${esc(v.name)}</td><td class="num">${fmt(v.buy)}</td><td class="num">${fmt(v.paid)}</td><td class="num">${fmt(v.unpaid)}</td></tr>`).join('')}</tbody><tfoot><tr><td>合計</td><td class="num">${fmt(a.buy)}</td><td class="num">${fmt(a.paidCash+a.paidTr)}</td><td class="num">${fmt(a.unpaid)}</td></tr></tfoot></table>`:'<div class="empty">本月無資料</div>'}</div>
@@ -664,6 +726,7 @@ const ACT={
   tab:t=>{S.tab=t.dataset.tab;render();window.scrollTo(0,0)},
   day:t=>{const n=+t.dataset.n;S.date=n?addDays(S.date,n):today();render()},
   buy:()=>openBuy(),
+  pushexp:t=>pushToExpenses(t),
   gq:t=>{const to=$('#fm [name=date]').value||today();$('#fm [name=gto]').value=to;$('#fm [name=gfrom]').value=addDays(to,1-(+t.dataset.n));F.gdTouched=+t.dataset.n>1;F.splitTouched=false;gdRender();splitUI()},close:()=>closeSheet(),who:()=>{if(DRV&&Store.mode==='local'&&S.ready)pickMe()},
   newv:()=>{const b=$('#newv');b.hidden=!b.hidden;if(!b.hidden){document.querySelectorAll('#fm input[name=vendor]').forEach(i=>i.checked=false);$('#fm [name=nvname]').focus();setPay($('#fm input[name=nvtype]:checked').value)}},
   detail:t=>openDetail(t.dataset.id),edit:t=>openBuy(t.dataset.id),clear:t=>openBuy(t.dataset.id,true),void:t=>voidEntry(t.dataset.id),
