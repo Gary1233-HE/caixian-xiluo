@@ -301,29 +301,24 @@ const lastDayOfYm=ym=>{const[y,m]=ym.split('-').map(Number);return dstr(new Date
 const PAYLABEL={cash:'現金',transfer:'匯款',unpaid:'記帳'};
 const payKeyOf=e=>e.pay==='cash'?'cash':(e.pay==='transfer'?'transfer':'unpaid');
 
-// 逐日拆分：把當月進貨依「日期＋付款別」攤開，日期用權責分攤後的實際貨款日
+// 逐筆：每一筆進貨推一筆，金額取權責分攤後屬於該月的部分，
+// 日期用該月最後一個貨款日（記帳未付則用記帳日），跨月的那筆會在兩個月各出現一次
 function expDayRows(list,ym){
-  const o=[];
-  const m={};   // date -> {cash,transfer,unpaid}
+  const rows=[];
   list.filter(e=>!e.void&&e.type==='buy').forEach(e=>{
-    const dd=accrDays(e),k=payKeyOf(e);
-    Object.keys(dd).forEach(d=>{
-      if(!d.startsWith(ym)||!dd[d])return;
-      (m[d]||(m[d]={cash:0,transfer:0,unpaid:0}))[k]+=dd[d];
-    });
+    const amt=Math.round(accr(e)[ym]||0);
+    if(!amt)return;
+    const ds=Object.keys(accrDays(e)).filter(d=>d.startsWith(ym)).sort();
+    const k=payKeyOf(e);
+    rows.push({id:e.id,date:ds.length?ds[ds.length-1]:ym+'-01',pay:k,amt,
+               vendor:e.vendor||'',cats:(e.cats||[]).join('、'),label:PAYLABEL[k]});
   });
-  Object.keys(m).sort().forEach(d=>{
-    ['cash','transfer','unpaid'].forEach(k=>{
-      const amt=Math.round(m[d][k]||0);
-      if(amt>0)o.push({date:d,pay:k,amt,label:PAYLABEL[k]});
-    });
-  });
-  return o;
+  return rows.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:(a.id<b.id?-1:1));
 }
 const expTotal=rows=>rows.reduce((s,r)=>s+r.amt,0);
 // 記住每個「帳本＋月份」上次推出去的內容，沒變就不重複寫
 const SIGK=(book,ym)=>`xl_exp_sig_${book}_${ym}`;
-const expSig=rows=>rows.map(r=>r.date+r.pay+r.amt).join('|');
+const expSig=rows=>rows.map(r=>r.id+r.date+r.pay+r.amt).join('|');
 const autoSyncOn=()=>localStorage.getItem('xl_exp_auto')!=='0';
 
 async function writeExpenses(book,ym,bname,rows){
@@ -331,16 +326,16 @@ async function writeExpenses(book,ym,bname,rows){
   // 先查出這個帳本這個月上次推過的，之後把不再需要的刪掉（改單、改日期都可能讓舊的變孤兒）
   let old=[];
   try{old=(await col.where('xiluoKey','==',key).get()).docs.map(d=>d.id)}catch(e){console.error(e)}
-  const want=new Map(rows.map(r=>[`xl_${book}_${r.date}_${r.pay}`,r]));
+  const want=new Map(rows.map(r=>[`xl_${book}_${r.id}_${ym}`,r]));
   const stale=old.filter(id=>!want.has(id))
-    .concat(['cash','transfer','unpaid'].map(p=>`xl_${book}_${ym}_${p}`));   // 舊版整月一筆的格式一併清掉
+    .concat(['cash','transfer','unpaid'].map(p=>`xl_${book}_${ym}_${p}`));   // 舊版整月一筆的格式一併清掉（逐日舊格式帶 xiluoKey，已含在 old 裡）
   const ops=[...want.entries()].map(([id,r])=>['set',id,r]).concat(stale.map(id=>['del',id]));
   for(let i=0;i<ops.length;i+=400){
     const b=db2.batch();
     ops.slice(i,i+400).forEach(([op,id,r])=>{
       const ref=col.doc(id);
       if(op==='set'){
-        b.set(ref,{amount:r.amt,date:r.date,note:`西螺進貨 · ${bname} · ${r.label}`,
+        b.set(ref,{amount:r.amt,date:r.date,note:`西螺 · ${bname} · ${r.vendor||'未指定廠商'}${r.cats?' · '+r.cats:''} · ${r.label}`,
           categoryId:EXPENSE_CAT,pay:r.pay,staffId:'',staffName:'',
           user:S.me||'',createdAt:Date.now(),xiluoBook:book,xiluoYm:ym,xiluoKey:key});
       }else b.delete(ref);
