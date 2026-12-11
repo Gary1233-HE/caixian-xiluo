@@ -14,9 +14,13 @@
 html,body{margin:0;height:100%}
 body{font-family:-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;background:var(--bg);color:var(--ink);font-size:16px;overscroll-behavior:none}
 .num{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
-header{position:sticky;top:0;z-index:5;background:var(--ink);color:#fff;padding:calc(env(safe-area-inset-top) + 10px) 16px 10px;display:flex;align-items:center;justify-content:space-between}
+header{position:sticky;top:0;z-index:5;background:var(--ink);color:#fff;padding:calc(env(safe-area-inset-top) + 10px) 16px 10px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+header h1{min-width:0;overflow:hidden}
 header h1{font-size:18px;margin:0;font-weight:700;letter-spacing:1px}
 header small{display:block;font-size:11px;opacity:.65;font-weight:400;letter-spacing:0}
+.hdr{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.toend{font-size:13px;font-weight:700;font-family:inherit;background:var(--teal);color:#fff;border:0;padding:7px 13px;border-radius:99px;cursor:pointer;white-space:nowrap}
+.toend:active{opacity:.8}
 .who{font-size:13px;background:rgba(255,255,255,.14);padding:5px 10px;border-radius:99px}
 .who b{color:#5EEAD4;font-weight:600}
 main{padding:12px 12px calc(env(safe-area-inset-bottom) + 84px);max-width:640px;margin:0 auto}
@@ -101,7 +105,10 @@ dt{color:var(--sub)}dd{margin:0;text-align:right;font-weight:600}
 <body>
 <header>
   <h1 id="ttl">西螺記帳</h1>
-  <div class="who" id="who" data-act="who"></div>
+  <div class="hdr">
+    <button type="button" class="toend" data-act="other">✎ 司機端</button>
+    <div class="who" id="who" data-act="who"></div>
+  </div>
 </header>
 <main id="main"><div class="empty">載入中…</div></main>
 <nav id="nav"></nav>
@@ -519,11 +526,6 @@ function vSet(){
   ${Store.mode==='cloud'?`<div class="card"><h2>支出記錄同步</h2>
    <div class="set"><b>自動同步進貨金額</b><label class="note"><input type="checkbox" ${autoSyncOn()?'checked':''} data-chg="expauto"> 開啟</label></div>
    <p class="note">開啟後，每次打開報表頁，只要該月進貨金額跟上次推出去的不一樣，就會自動同步到支出記錄（依現金／匯款／記帳拆三筆，記在該月月底）。每本帳各自同步，覆蓋不累加。</p></div>`:''}
-  <div class="card"><h2>${OTHER==='driver'?'司機端':'老闆端'}</h2>
-   <button class="btn dark" data-act="other" style="width:100%">開啟${OTHER==='driver'?'司機端':'老闆端'}</button>
-   <p class="note" style="margin:8px 0 0">${OTHER==='driver'
-     ? '用司機的身分記帳（只輸入金額，廠商事後在老闆端補）。在 LINE 裡會另開一個分頁，老闆端不會關掉。'
-     : '回到老闆端查看應付、報表與設定。'}</p></div>
   <div class="card"><h2>資料</h2><div class="grid2"><button class="btn" data-act="backup">匯出備份檔</button><label class="btn">匯入備份檔<input type="file" accept=".json,application/json" hidden data-chg="restore"></label></div>
    <p class="note">模式：${Store.mode==='local'?'本機模式':'雲端同步（Firebase）'}。備份檔不含單據照片。</p>${Store.mode==='cloud'?'<button class="btn danger" data-act="logout">登出此裝置</button>':''}</div>`;
 }
