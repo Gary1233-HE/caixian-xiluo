@@ -311,14 +311,14 @@ function expDayRows(list,ym){
     const ds=Object.keys(accrDays(e)).filter(d=>d.startsWith(ym)).sort();
     const k=payKeyOf(e);
     rows.push({id:e.id,date:ds.length?ds[ds.length-1]:ym+'-01',pay:k,amt,
-               vendor:e.vendor||'',cats:(e.cats||[]).join('、'),label:PAYLABEL[k]});
+               vendor:e.vendor||'',cats:(e.cats||[]).join('、'),by:e.by||'',label:PAYLABEL[k]});
   });
   return rows.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:(a.id<b.id?-1:1));
 }
 const expTotal=rows=>rows.reduce((s,r)=>s+r.amt,0);
 // 記住每個「帳本＋月份」上次推出去的內容，沒變就不重複寫
 const SIGK=(book,ym)=>`xl_exp_sig_${book}_${ym}`;
-const expSig=rows=>rows.map(r=>r.id+r.date+r.pay+r.amt).join('|');
+const expSig=rows=>rows.map(r=>r.id+r.date+r.pay+r.amt+r.by).join('|');
 const autoSyncOn=()=>localStorage.getItem('xl_exp_auto')!=='0';
 
 async function writeExpenses(book,ym,bname,rows){
@@ -337,7 +337,7 @@ async function writeExpenses(book,ym,bname,rows){
       if(op==='set'){
         b.set(ref,{amount:r.amt,date:r.date,note:`西螺 · ${bname} · ${r.vendor||'未指定廠商'}${r.cats?' · '+r.cats:''} · ${r.label}`,
           categoryId:EXPENSE_CAT,pay:r.pay,staffId:'',staffName:'',
-          user:S.me||'',createdAt:Date.now(),xiluoBook:book,xiluoYm:ym,xiluoKey:key});
+          user:r.by||S.me||'',createdAt:Date.now(),xiluoBook:book,xiluoYm:ym,xiluoKey:key});
       }else b.delete(ref);
     });
     await b.commit();
