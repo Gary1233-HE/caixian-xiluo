@@ -298,30 +298,56 @@ function expenseDb(){
 }
 const lastDayOfYm=ym=>{const[y,m]=ym.split('-').map(Number);return dstr(new Date(y,m,0))};
 
-const expParts=a=>[
-  {pay:'cash',    amt:Math.round(a.buyCash||0),   label:'現金'},
-  {pay:'transfer',amt:Math.round(a.buyTr||0),     label:'匯款'},
-  {pay:'unpaid',  amt:Math.round(a.buyCredit||0), label:'記帳'}
-];
-// 記住每個「帳本＋月份」上次推出去的數字，數字沒變就不重複寫
+const PAYLABEL={cash:'現金',transfer:'匯款',unpaid:'記帳'};
+const payKeyOf=e=>e.pay==='cash'?'cash':(e.pay==='transfer'?'transfer':'unpaid');
+
+// 逐日拆分：把當月進貨依「日期＋付款別」攤開，日期用權責分攤後的實際貨款日
+function expDayRows(list,ym){
+  const o=[];
+  const m={};   // date -> {cash,transfer,unpaid}
+  list.filter(e=>!e.void&&e.type==='buy').forEach(e=>{
+    const dd=accrDays(e),k=payKeyOf(e);
+    Object.keys(dd).forEach(d=>{
+      if(!d.startsWith(ym)||!dd[d])return;
+      (m[d]||(m[d]={cash:0,transfer:0,unpaid:0}))[k]+=dd[d];
+    });
+  });
+  Object.keys(m).sort().forEach(d=>{
+    ['cash','transfer','unpaid'].forEach(k=>{
+      const amt=Math.round(m[d][k]||0);
+      if(amt>0)o.push({date:d,pay:k,amt,label:PAYLABEL[k]});
+    });
+  });
+  return o;
+}
+const expTotal=rows=>rows.reduce((s,r)=>s+r.amt,0);
+// 記住每個「帳本＋月份」上次推出去的內容，沒變就不重複寫
 const SIGK=(book,ym)=>`xl_exp_sig_${book}_${ym}`;
-const expSig=parts=>parts.map(p=>p.pay+':'+p.amt).join('|');
+const expSig=rows=>rows.map(r=>r.date+r.pay+r.amt).join('|');
 const autoSyncOn=()=>localStorage.getItem('xl_exp_auto')!=='0';
 
-async function writeExpenses(book,ym,bname,parts){
-  const db2=expenseDb(),date=lastDayOfYm(ym),b=db2.batch();
-  parts.forEach(p=>{
-    const ref=db2.collection('expenses').doc(`xl_${book}_${ym}_${p.pay}`);
-    if(p.amt>0){
-      b.set(ref,{amount:p.amt,date,note:`西螺進貨 · ${bname} · ${p.label}`,
-        categoryId:EXPENSE_CAT,pay:p.pay,staffId:'',staffName:'',
-        user:S.me||'',createdAt:Date.now(),xiluoBook:book,xiluoYm:ym});
-    }else{
-      b.delete(ref);   // 金額歸零就把舊的那筆刪掉，避免留下過期數字
-    }
-  });
-  await b.commit();
-  try{localStorage.setItem(SIGK(book,ym),expSig(parts))}catch(e){}
+async function writeExpenses(book,ym,bname,rows){
+  const db2=expenseDb(),col=db2.collection('expenses'),key=`${book}_${ym}`;
+  // 先查出這個帳本這個月上次推過的，之後把不再需要的刪掉（改單、改日期都可能讓舊的變孤兒）
+  let old=[];
+  try{old=(await col.where('xiluoKey','==',key).get()).docs.map(d=>d.id)}catch(e){console.error(e)}
+  const want=new Map(rows.map(r=>[`xl_${book}_${r.date}_${r.pay}`,r]));
+  const stale=old.filter(id=>!want.has(id))
+    .concat(['cash','transfer','unpaid'].map(p=>`xl_${book}_${ym}_${p}`));   // 舊版整月一筆的格式一併清掉
+  const ops=[...want.entries()].map(([id,r])=>['set',id,r]).concat(stale.map(id=>['del',id]));
+  for(let i=0;i<ops.length;i+=400){
+    const b=db2.batch();
+    ops.slice(i,i+400).forEach(([op,id,r])=>{
+      const ref=col.doc(id);
+      if(op==='set'){
+        b.set(ref,{amount:r.amt,date:r.date,note:`西螺進貨 · ${bname} · ${r.label}`,
+          categoryId:EXPENSE_CAT,pay:r.pay,staffId:'',staffName:'',
+          user:S.me||'',createdAt:Date.now(),xiluoBook:book,xiluoYm:ym,xiluoKey:key});
+      }else b.delete(ref);
+    });
+    await b.commit();
+  }
+  try{localStorage.setItem(SIGK(book,ym),expSig(rows))}catch(e){}
 }
 
 // 手動：跳確認後強制推送（數字沒變也推）
@@ -329,31 +355,30 @@ async function pushToExpenses(btn){
   if(Store.mode==='local')return toast('本機模式無法推送，需雲端模式');
   const a=S.rep;
   if(!a)return toast('請先等報表算完');
-  const ym=S.month,book=curBook(),bname=bookName(),parts=expParts(a);
-  const tot=parts.reduce((s,p)=>s+p.amt,0);
+  const ym=S.month,book=curBook(),bname=bookName(),rows=S.repRows||[];
+  const tot=expTotal(rows);
   if(!tot)return toast(ym+' 這本帳沒有進貨金額');
-  const lines=parts.filter(p=>p.amt).map(p=>`${p.label} ${fmt(p.amt)}`).join('、');
-  if(!confirm(`把 ${ym}「${bname}」的進貨金額推到支出記錄？\n\n${lines}\n合計 ${fmt(tot)}\n\n會寫成該月的進貨成本；重複推送只會覆蓋同一批，不會重複累加。`))return;
+  const days=new Set(rows.map(r=>r.date)).size;
+  if(!confirm(`把 ${ym}「${bname}」的進貨推到支出記錄？\n\n${days} 天、共 ${rows.length} 筆，合計 ${fmt(tot)}\n\n依實際貨款日逐日記錄；重複推送只會覆蓋同一批，不會重複累加。`))return;
   if(btn){btn.disabled=true;btn.textContent='推送中…'}
   try{
-    await writeExpenses(book,ym,bname,parts);
-    toast(`已推送 ${fmt(tot)} 到支出記錄`);
+    await writeExpenses(book,ym,bname,rows);
+    toast(`已推送 ${rows.length} 筆、${fmt(tot)} 到支出記錄`);
     render();
   }catch(e){console.error(e);toast('推送失敗：'+(e.code||e.message))}
   if(btn){btn.disabled=false;btn.textContent='重新推送到支出記錄'}
 }
 
 // 自動：報表算完後，數字跟上次推的不一樣就靜靜同步一次
-async function autoSyncExpenses(a,book,ym,bname){
+async function autoSyncExpenses(rows,book,ym,bname){
   if(!autoSyncOn()||Store.mode==='local'||DRV)return;
-  const parts=expParts(a),sig=expSig(parts);
-  if(!parts.some(p=>p.amt))return;                      // 沒有進貨金額就不寫
-  if(localStorage.getItem(SIGK(book,ym))===sig)return;  // 數字沒變
+  if(!rows.length)return;                                       // 沒有進貨就不寫
+  if(localStorage.getItem(SIGK(book,ym))===expSig(rows))return;  // 內容沒變
   try{
-    await writeExpenses(book,ym,bname,parts);
-    toast(`已自動同步 ${ym} ${bname} 進貨 ${fmt(parts.reduce((s,p)=>s+p.amt,0))} 到支出記錄`);
+    await writeExpenses(book,ym,bname,rows);
+    toast(`已自動同步 ${ym} ${bname} 進貨 ${fmt(expTotal(rows))} 到支出記錄`);
     if(S.tab==='rep'&&S.month===ym)render();
-  }catch(e){console.error('自動同步失敗',e)}            // 自動同步失敗不打擾，手動按鈕仍可用
+  }catch(e){console.error('自動同步失敗',e)}                     // 自動同步失敗不打擾，手動按鈕仍可用
 }
 
 /* ===================== 帳務計算 ===================== */
@@ -486,21 +511,27 @@ function vFloat(){
 }
 function vRep(){return `<div class="card"><h2>報表月份</h2><input type="month" value="${S.month}" data-chg="month"></div><div id="rep"><div class="empty">計算中…</div></div>`}
 async function loadRep(){
-  const ym=S.month;let list;
-  if(Store.mode==='local'||ym+'-01'>=windowStart())list=all();
-  else{if(!S.monthCache[ym]){try{S.monthCache[ym]=await Store.fetchMonth(ym)}catch(e){toast('讀取失敗');return}}list=S.monthCache[ym].filter(inBook)}
+  const ym=S.month;let list,full;
+  if(Store.mode==='local'||ym+'-01'>=windowStart()){full=allBooks();list=all()}
+  else{if(!S.monthCache[ym]){try{S.monthCache[ym]=await Store.fetchMonth(ym)}catch(e){toast('讀取失敗');return}}full=S.monthCache[ym];list=full.filter(inBook)}
   if(S.tab!=='rep'||S.month!==ym)return;
   const a=monthAgg(list,ym);S.rep=a;
-  autoSyncExpenses(a,curBook(),ym,bookName());
+  S.repRows=expDayRows(list,ym);
+  // 每本帳都同步（不只目前選的這本）：誰先開報表誰就把兩本都推上去
+  books().forEach(bk=>{
+    const rows=bk.id===curBook()?S.repRows:expDayRows(full.filter(e=>bookOf(e)===bk.id),ym);
+    autoSyncExpenses(rows,bk.id,ym,bk.name);
+  });
   const vs=Object.values(a.vendors).sort((x,y)=>y.buy-x.buy),ds=Object.keys(a.days).sort();
   const box=$('#rep');if(!box)return;
   box.innerHTML=`<div class="card"><h2>進貨金額（權責基礎）</h2><p class="note" style="margin:-4px 0 8px">依貨款日認列；跨月付款依所填各月金額，未填者按日數分配。</p><div class="total"><span>本月進貨總額</span><b class="num">${fmt(a.buy)}</b></div>
    <div class="grid2" style="grid-template-columns:repeat(3,1fr);margin-top:10px"><div class="stat"><span>現金進貨</span><b class="num">${fmt(a.buyCash)}</b></div><div class="stat"><span>記帳進貨</span><b class="num">${fmt(a.buyCredit)}</b></div><div class="stat"><span>匯款進貨</span><b class="num">${fmt(a.buyTr)}</b></div></div>
-   ${(()=>{const synced=localStorage.getItem(SIGK(curBook(),S.month))===expSig(expParts(a));
+   ${(()=>{const rows=S.repRows||[],synced=rows.length&&localStorage.getItem(SIGK(curBook(),S.month))===expSig(rows),
+       days=new Set(rows.map(r=>r.date)).size;
      return `<button class="btn" data-act="pushexp" style="margin-top:10px;width:100%">${synced?'重新推送到支出記錄':'推送到支出記錄'}</button>
      <p class="note" style="margin:8px 0 0">${autoSyncOn()
-       ? (synced?'✓ 已同步到支出記錄（記在 '+S.month+' 月底的'+esc(bookName())+'進貨成本）。數字有變動時會自動再同步。'
-               : '數字有變動時會自動同步到支出記錄；也可以按上面強制推送一次。')
+       ? (synced?'✓ 已同步 '+days+' 天、'+rows.length+' 筆到支出記錄的'+esc(bookName())+'進貨成本，依實際貨款日逐日記錄。有變動時會自動再同步。'
+               : '有變動時會自動同步到支出記錄（依實際貨款日逐日記錄）；也可以按上面強制推送一次。')
        : '自動同步已關閉（可在設定頁開啟），目前只能手動推送。'}</p>`})()}</div>
   <div class="card"><h2>實際付款（現金基礎）</h2><div class="total"><span>本月付款總額</span><b class="num">${fmt(a.paidCash+a.paidTr)}</b></div>
    <div class="grid2" style="margin-top:10px"><div class="stat"><span>現金支出</span><b class="num">${fmt(a.paidCash)}</b></div><div class="stat"><span>匯款支出</span><b class="num">${fmt(a.paidTr)}</b></div><div class="stat"><span>本月帳單尚未結</span><b class="num" style="color:var(--amber)">${fmt(a.unpaid)}</b></div><div class="stat"><span>結帳折讓／尾差</span><b class="num">${fmt(a.discount)}</b></div><div class="stat" style="grid-column:1/-1"><span>現金支出中「先付未記」尚待補單</span><b class="num" style="color:var(--amber)">${fmt(a.pending)}</b></div></div></div>
